@@ -1,11 +1,127 @@
-import { RISK_META, ROUTE_COLORS } from '../../lib/format'
+import { useState } from 'react'
+import { Icon } from '../../components/Icons'
+import { RISK_META, ROUTE_COLORS, formatLocalDateTime } from '../../lib/format'
 import type { RecommendationData, RouteData } from '../../types/api'
+
+export interface TripSummaryMeta {
+  originLabel: string
+  destinationLabel: string
+  departureUtc: string
+  displayTimezone: string
+  loadWeightLb: number
+  intervalMiles: number
+}
 
 interface RouteComparisonProps {
   routes: RouteData[]
   recommendation: RecommendationData
   selectedRouteId: string
   onSelectRoute: (routeId: string) => void
+  mobileSheetOpen: boolean
+  onMobileSheetToggle: () => void
+  trip: TripSummaryMeta
+}
+
+function RouteDetailsBody({ route }: { route: RouteData }) {
+  const peakCp = route.checkpoints.reduce<RouteData['checkpoints'][number] | null>(
+    (worst, cp) => {
+      if (!worst) return cp
+      return cp.risk_level > worst.risk_level ? cp : worst
+    },
+    null,
+  )
+
+  return (
+    <div className="route-card-details">
+      {peakCp && (
+        <div
+          className={`peak-hazard-line ${peakCp.risk_level >= 2 ? 'is-elevated' : ''}`}
+        >
+          {peakCp.risk_level >= 1 ? (
+            <>
+              <strong>Peak hazard:</strong> CP #{peakCp.sequence} ({peakCp.distance_miles.toFixed(0)} mi
+              {' · '}
+              {peakCp.eta_local}) — {peakCp.reason}
+            </>
+          ) : (
+            <>
+              <strong>All {route.checkpoints.length} checkpoints clear:</strong> Low weather risk along entire route.
+            </>
+          )}
+        </div>
+      )}
+
+      <div className="route-card-meta">
+        <div className="meta-stat">
+          <span className="meta-label">Dest. ETA</span>
+          <strong className="mono-val">{route.destination_eta_local}</strong>
+        </div>
+        <div className="meta-stat">
+          <span className="meta-label">Avg Risk</span>
+          <strong className="mono-val">
+            {route.avg_risk !== null ? route.avg_risk.toFixed(2) : 'N/A'}
+          </strong>
+        </div>
+        <div className="meta-stat">
+          <span className="meta-label">No Travel</span>
+          <strong className={`mono-val ${route.risk_miles.NO_TRAVEL > 0 ? 'text-danger' : ''}`}>
+            {route.risk_miles.NO_TRAVEL.toFixed(0)} mi
+          </strong>
+        </div>
+      </div>
+
+      <div className="route-card-metrics">
+        <div className="exposure-cell">
+          <span className="exposure-label">Severe</span>
+          <strong className={`mono-val ${route.risk_miles.SEVERE > 0 ? 'text-severe' : ''}`}>
+            {route.risk_miles.SEVERE.toFixed(0)} mi
+          </strong>
+        </div>
+        <div className="exposure-cell">
+          <span className="exposure-label">High</span>
+          <strong className={`mono-val ${route.risk_miles.HIGH > 0 ? 'text-high' : ''}`}>
+            {route.risk_miles.HIGH.toFixed(0)} mi
+          </strong>
+        </div>
+        <div className="exposure-cell">
+          <span className="exposure-label">Mod</span>
+          <strong className="mono-val">{route.risk_miles.MODERATE.toFixed(0)} mi</strong>
+        </div>
+        <div className="exposure-cell">
+          <span className="exposure-label">Low</span>
+          <strong className="mono-val">{route.risk_miles.LOW.toFixed(0)} mi</strong>
+        </div>
+      </div>
+
+      {route.checkpoints.length > 1 && (
+        <div className="milepost-strip-wrap" aria-label="Checkpoint risk timeline">
+          <div className="milepost-strip">
+            {route.checkpoints.slice(1).map((cp, cpIdx) => {
+              const prevDist = route.checkpoints[cpIdx]?.distance_miles ?? 0
+              const segMiles = Math.max(0.5, cp.distance_miles - prevDist)
+              const meta = RISK_META[cp.risk] || RISK_META.UNASSESSED
+              return (
+                <span
+                  key={cp.checkpoint_id}
+                  className="milepost-segment"
+                  style={{
+                    flexGrow: segMiles,
+                    backgroundColor: meta.color,
+                  }}
+                  title={`#${cp.sequence} (${cp.distance_miles.toFixed(0)} mi) · ${meta.label} · ETA ${cp.eta_local}`}
+                />
+              )
+            })}
+          </div>
+          <div className="milepost-labels">
+            <span>0 mi</span>
+            <span>{route.checkpoints.length} checkpoints</span>
+            <span>{route.distance_miles.toFixed(0)} mi</span>
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function RouteComparison({
@@ -13,88 +129,213 @@ export function RouteComparison({
   recommendation,
   selectedRouteId,
   onSelectRoute,
+  mobileSheetOpen,
+  onMobileSheetToggle,
+  trip,
 }: RouteComparisonProps) {
+  const [expandedId, setExpandedId] = useState<string | null>(selectedRouteId)
+  const selectedRoute = routes.find((r) => r.route_id === selectedRouteId) ?? routes[0]
+
+  const departureDisplay =
+    selectedRoute?.checkpoints[0]?.eta_local ??
+    formatLocalDateTime(trip.departureUtc, trip.displayTimezone)
+
+  const handleCardClick = (routeId: string) => {
+    onSelectRoute(routeId)
+    setExpandedId((prev) => (prev === routeId ? null : routeId))
+  }
+
   return (
-    <section className="comparison-panel">
-      <div
-        className={`recommendation-banner ${
-          recommendation.all_disqualified ? 'is-disqualified' : ''
-        }`}
-      >
-        <div className="rec-badge">
-          {recommendation.all_disqualified ? 'NO SAFE ROUTE' : 'RECOMMENDED'}
+    <section
+      className={`comparison-panel ${mobileSheetOpen ? 'sheet-open' : 'sheet-collapsed'}`}
+      aria-label="Route comparison"
+    >
+      <div className="sheet-handle" aria-hidden="true" />
+
+      <div className="mobile-sheet-header">
+        <div className="mobile-route-pills" role="tablist" aria-label="Select route">
+          {routes.map((route) => {
+            const isSelected = route.route_id === selectedRoute?.route_id
+            const isRec = route.route_id === recommendation.recommended_route_id
+            const isLeastBad = route.route_id === recommendation.least_bad_route_id
+            return (
+              <button
+                key={route.route_id}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                className={`route-pill-btn ${isSelected ? 'is-selected' : ''}`}
+                onClick={() => {
+                  onSelectRoute(route.route_id)
+                  setExpandedId(route.route_id)
+                }}
+              >
+                <span className="route-pill-label">
+                  {route.label}
+                  {isRec ? ' · Best' : isLeastBad ? ' · Least' : ''}
+                </span>
+                <span className="route-pill-dur mono-val">{route.duration_display}</span>
+              </button>
+            )
+          })}
         </div>
-        <p className="rec-rationale">{recommendation.rationale}</p>
+
+        <button
+          type="button"
+          className="sheet-expand-btn"
+          aria-expanded={mobileSheetOpen}
+          aria-label={mobileSheetOpen ? 'Collapse route details' : 'Expand route details'}
+          onClick={onMobileSheetToggle}
+        >
+          {mobileSheetOpen ? '▾' : '▴'}
+        </button>
       </div>
 
-      <div className="table-scroll">
-        <table className="route-table">
-          <thead>
-            <tr>
-              <th>Route</th>
-              <th>Distance</th>
-              <th>Duration</th>
-              <th>Severe mi</th>
-              <th>High mi</th>
-              <th>No Travel mi</th>
-              <th>Avg Risk</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {routes.map((route, idx) => {
-              const isSelected = route.route_id === selectedRouteId
-              const isRec = route.route_id === recommendation.recommended_route_id
-              const isLeastBad = route.route_id === recommendation.least_bad_route_id
-              const color = ROUTE_COLORS[idx % ROUTE_COLORS.length]
-              return (
-                <tr
-                  key={route.route_id}
-                  className={isSelected ? 'selected-row' : ''}
-                  onClick={() => onSelectRoute(route.route_id)}
-                >
-                  <td>
-                    <span className="route-swatch" style={{ backgroundColor: color }} />
-                    <strong>{route.label}</strong>
-                    {isRec && <span className="tag-rec">Recommended</span>}
-                    {isLeastBad && <span className="tag-warn">Least Exposed</span>}
-                  </td>
-                  <td>{route.distance_miles.toFixed(1)} mi</td>
-                  <td>{route.duration_display}</td>
-                  <td>{route.risk_miles.SEVERE.toFixed(1)}</td>
-                  <td>{route.risk_miles.HIGH.toFixed(1)}</td>
-                  <td className={route.risk_miles.NO_TRAVEL > 0 ? 'text-danger' : ''}>
-                    {route.risk_miles.NO_TRAVEL.toFixed(1)}
-                  </td>
-                  <td>{route.avg_risk !== null ? route.avg_risk.toFixed(2) : '—'}</td>
-                  <td>
-                    {route.complete ? (
-                      <span
-                        className="status-pill"
-                        style={{
-                          backgroundColor: RISK_META.LOW.soft,
-                          color: RISK_META.LOW.color,
-                        }}
-                      >
-                        Complete
-                      </span>
-                    ) : (
-                      <span
-                        className="status-pill"
-                        style={{
-                          backgroundColor: RISK_META.UNASSESSED.soft,
-                          color: RISK_META.UNASSESSED.color,
-                        }}
-                      >
-                        Incomplete
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+      <div className="mobile-collapsible-body">
+
+      <div className="journey-card" aria-label="Trip summary">
+        <div className="journey-timeline">
+          <div className="journey-rail-col" aria-hidden="true">
+            <span className="journey-dot-origin" />
+            <span className="journey-connector" />
+            <span className="journey-pin-wrap">
+              <Icon name="pin" size={14} />
+            </span>
+          </div>
+
+          <div className="journey-stops">
+            <div className="journey-stop">
+              <div className="journey-stop-label" title={trip.originLabel}>
+                {trip.originLabel}
+              </div>
+              <div className="journey-stop-time mono-val">
+                <span>Dep</span> {departureDisplay}
+              </div>
+            </div>
+
+            <div className="journey-stop">
+              <div className="journey-stop-label" title={trip.destinationLabel}>
+                {trip.destinationLabel}
+              </div>
+              <div className="journey-stop-time mono-val">
+                <span>ETA</span> {selectedRoute?.destination_eta_local ?? '—'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="journey-meta-strip mono-val">
+          <span>{trip.loadWeightLb.toLocaleString()} lb</span>
+          <span>{trip.intervalMiles} mi interval</span>
+          {selectedRoute && (
+            <span>
+              {selectedRoute.distance_miles.toFixed(1)} mi · {selectedRoute.duration_display}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {(() => {
+        const recRoute = routes.find((r) => r.route_id === recommendation.recommended_route_id)
+        const isSelectedRec = selectedRoute?.route_id === recommendation.recommended_route_id
+        if (recommendation.all_disqualified || isSelectedRec || !recRoute || !selectedRoute) {
+          return (
+            <div
+              className={`recommendation-banner ${
+                recommendation.all_disqualified ? 'is-disqualified' : ''
+              }`}
+            >
+              <div className="rec-badge">
+                {recommendation.all_disqualified ? 'NO SAFE ROUTE' : 'RECOMMENDED'}
+              </div>
+              <p className="rec-rationale">{recommendation.rationale}</p>
+            </div>
+          )
+        }
+        const diffMin = Math.max(
+          0,
+          Math.round((selectedRoute.duration_seconds - recRoute.duration_seconds) / 60),
+        )
+        return (
+          <div className="recommendation-banner is-alternative">
+            <div className="rec-badge">ALTERNATIVE</div>
+            <p className="rec-rationale">
+              {diffMin > 0
+                ? `${diffMin} min slower than ${recRoute.label} · Best.`
+                : `Alternative to ${recRoute.label} · Best.`}
+            </p>
+          </div>
+        )
+      })()}
+
+      <div className="route-card-list">
+        {routes.map((route, idx) => {
+          const isSelected = route.route_id === selectedRoute?.route_id
+          const isExpanded = expandedId === route.route_id
+          const isRec = route.route_id === recommendation.recommended_route_id
+          const isLeastBad = route.route_id === recommendation.least_bad_route_id
+          const color = ROUTE_COLORS[idx % ROUTE_COLORS.length]
+
+          return (
+            <button
+              key={route.route_id}
+              type="button"
+              aria-expanded={isExpanded}
+              className={`route-card ${isSelected ? 'is-selected' : ''} ${
+                isExpanded ? 'is-expanded' : ''
+              }`}
+              onClick={() => handleCardClick(route.route_id)}
+            >
+              <div className="route-card-head">
+                <span className="route-card-title">
+                  <span className="route-swatch" style={{ backgroundColor: color }} />
+                  <strong>{route.label}</strong>
+                  {isRec && <span className="tag-rec">Best</span>}
+                  {isLeastBad && <span className="tag-warn">Least Exposed</span>}
+                </span>
+                <span className="route-head-right">
+                  <span
+                    className="status-pill"
+                    style={{
+                      backgroundColor: route.complete
+                        ? 'rgba(16, 185, 129, 0.14)'
+                        : 'rgba(148, 163, 184, 0.16)',
+                      color: route.complete ? '#6ee7b7' : '#cbd5e1',
+                    }}
+                  >
+                    {route.complete ? 'Complete' : 'Incomplete'}
+                  </span>
+                  <span className="route-chevron" aria-hidden="true">
+                    {isExpanded ? '▴' : '▾'}
+                  </span>
+                </span>
+              </div>
+
+              <div className="route-compact-line mono-val">
+                <span>{route.distance_miles.toFixed(1)} mi</span>
+                <span>{route.duration_display}</span>
+                <span>
+                  Sev <b>{route.risk_miles.SEVERE.toFixed(0)}</b>
+                </span>
+                <span>
+                  High <b>{route.risk_miles.HIGH.toFixed(0)}</b>
+                </span>
+                <span>
+                  Avg <b>{route.avg_risk !== null ? route.avg_risk.toFixed(2) : 'N/A'}</b>
+                </span>
+              </div>
+
+              {isExpanded && <RouteDetailsBody route={route} />}
+            </button>
+          )
+        })}
+      </div>
+
+      {selectedRoute && (
+        <div className="mobile-selected-route">
+          <RouteDetailsBody route={selectedRoute} />
+        </div>
+      )}
       </div>
     </section>
   )

@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { RISK_META, ROUTE_COLORS } from '../../lib/format'
+import { RISK_META } from '../../lib/format'
 import type { CheckpointData, RouteData } from '../../types/api'
 
 export type GeoJsonFC = GeoJSON.FeatureCollection<GeoJSON.Geometry>
@@ -26,28 +26,83 @@ function escapeHtml(text: string): string {
 }
 
 function buildRoutesGeoJson(routes: RouteData[], selectedRouteId: string): GeoJsonFC {
-  return {
-    type: 'FeatureCollection',
-    features: routes.map((route, idx) => ({
-      type: 'Feature',
-      properties: {
-        route_id: route.route_id,
-        color: ROUTE_COLORS[idx % ROUTE_COLORS.length],
-        selected: route.route_id === selectedRouteId ? 1 : 0,
-      },
-      geometry: {
-        type: 'LineString',
-        coordinates: route.geometry,
-      },
-    })),
+  const features: GeoJSON.Feature<GeoJSON.LineString>[] = []
+
+  for (const route of routes) {
+    const isSelected = route.route_id === selectedRouteId
+    if (!isSelected || route.checkpoints.length < 2 || route.geometry.length < 2) {
+      features.push({
+        type: 'Feature',
+        properties: {
+          route_id: route.route_id,
+          color: '#71717a',
+          selected: isSelected ? 1 : 0,
+        },
+        geometry: {
+          type: 'LineString',
+          coordinates: route.geometry,
+        },
+      })
+      continue
+    }
+
+    // Split selected route into checkpoint-to-checkpoint segments colored by segment risk.
+    const geom = route.geometry
+    const indices: number[] = [0]
+    let cursor = 0
+    for (let c = 1; c < route.checkpoints.length - 1; c += 1) {
+      const cp = route.checkpoints[c]
+      let bestIdx = cursor
+      let bestDist = Infinity
+      for (let g = cursor; g < geom.length; g += 1) {
+        const dx = geom[g][0] - cp.lon
+        const dy = geom[g][1] - cp.lat
+        const d = dx * dx + dy * dy
+        if (d < bestDist) {
+          bestDist = d
+          bestIdx = g
+        }
+      }
+      cursor = bestIdx
+      indices.push(bestIdx)
+    }
+    indices.push(geom.length - 1)
+
+    for (let i = 1; i < route.checkpoints.length; i += 1) {
+      const cp = route.checkpoints[i]
+      const prevCp = route.checkpoints[i - 1]
+      const startIdx = indices[i - 1]
+      const endIdx = Math.max(startIdx, indices[i])
+      const slice = geom.slice(startIdx, endIdx + 1)
+      const coords: [number, number][] = [
+        [prevCp.lon, prevCp.lat],
+        ...slice,
+        [cp.lon, cp.lat],
+      ]
+      const meta = RISK_META[cp.risk] || RISK_META.UNASSESSED
+      features.push({
+        type: 'Feature',
+        properties: {
+          route_id: route.route_id,
+          color: meta.color,
+          selected: 1,
+        },
+        geometry: {
+          type: 'LineString',
+          coordinates: coords,
+        },
+      })
+    }
   }
+
+  return { type: 'FeatureCollection', features }
 }
 
 function buildCheckpointsGeoJson(route: RouteData | undefined): GeoJsonFC {
   if (!route) return EMPTY_FC
   return {
     type: 'FeatureCollection',
-    features: route.checkpoints.map((cp) => {
+    features: route.checkpoints.map((cp, idx) => {
       const meta = RISK_META[cp.risk] || RISK_META.UNASSESSED
       return {
         type: 'Feature',
@@ -59,6 +114,7 @@ function buildCheckpointsGeoJson(route: RouteData | undefined): GeoJsonFC {
           risk_label: meta.label,
           eta_local: cp.eta_local,
           distance_miles: cp.distance_miles,
+          is_endpoint: idx === 0 || idx === route.checkpoints.length - 1 ? 1 : 0,
           wind: cp.weather.wind_mph,
           gusts: cp.weather.wind_gusts_mph,
           rain: cp.weather.rain_in_hr,
@@ -115,12 +171,25 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
             attribution: '&copy; OpenStreetMap contributors',
           },
         },
-        layers: [{ id: 'osm-tiles', type: 'raster', source: 'osm' }],
+        layers: [
+          {
+            id: 'osm-tiles',
+            type: 'raster',
+            source: 'osm',
+            paint: {
+              'raster-brightness-max': 0.48,
+              'raster-contrast': 0.28,
+              'raster-saturation': -0.45,
+            },
+          },
+        ],
       },
       center: [-95.5, 39.5],
       zoom: 4,
+      attributionControl: false,
     })
 
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'top-right')
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
 
     map.on('load', () => {
@@ -131,31 +200,56 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
         source: 'heatmap-source',
         layout: { visibility: 'none' },
         paint: {
-          'heatmap-weight': ['interpolate', ['linear'], ['get', 'weight'], 0, 0.15, 4, 1.0],
-          'heatmap-intensity': 1.2,
-          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 3, 18, 8, 38],
-          'heatmap-opacity': 0.72,
+          'heatmap-weight': [
+            'interpolate',
+            ['linear'],
+            ['get', 'weight'],
+            0,
+            0.45,
+            1,
+            0.65,
+            2,
+            0.8,
+            3,
+            0.95,
+            4,
+            1.0,
+          ],
+          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 3, 1.4, 8, 2.2],
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 3, 28, 6, 42, 8, 56],
+          'heatmap-opacity': 0.85,
           'heatmap-color': [
             'interpolate',
             ['linear'],
             ['heatmap-density'],
             0,
-            'rgba(27, 138, 90, 0)',
-            0.2,
-            'rgba(27, 138, 90, 0.55)',
-            0.45,
-            'rgba(196, 130, 10, 0.72)',
-            0.7,
-            'rgba(217, 98, 38, 0.85)',
-            0.88,
-            'rgba(201, 42, 42, 0.92)',
+            'rgba(34, 197, 94, 0)',
+            0.12,
+            'rgba(34, 197, 94, 0.45)',
+            0.35,
+            'rgba(234, 179, 8, 0.68)',
+            0.6,
+            'rgba(249, 115, 22, 0.82)',
+            0.82,
+            'rgba(239, 68, 68, 0.92)',
             1.0,
-            'rgba(123, 17, 38, 0.96)',
+            'rgba(153, 27, 27, 0.96)',
           ],
         },
       })
 
       map.addSource('routes-source', { type: 'geojson', data: EMPTY_FC })
+      map.addLayer({
+        id: 'routes-casing',
+        type: 'line',
+        source: 'routes-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': '#020617',
+          'line-width': ['case', ['==', ['get', 'selected'], 1], 9, 4],
+          'line-opacity': ['case', ['==', ['get', 'selected'], 1], 0.85, 0.35],
+        },
+      })
       map.addLayer({
         id: 'routes-line',
         type: 'line',
@@ -163,8 +257,9 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
         layout: { 'line-join': 'round', 'line-cap': 'round' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['case', ['==', ['get', 'selected'], 1], 6, 3],
-          'line-opacity': ['case', ['==', ['get', 'selected'], 1], 0.95, 0.45],
+          'line-width': ['case', ['==', ['get', 'selected'], 1], 5, 2.5],
+          'line-opacity': ['case', ['==', ['get', 'selected'], 1], 1, 0.55],
+          'line-dasharray': ['case', ['==', ['get', 'selected'], 1], ['literal', [1, 0]], ['literal', [2, 2]]],
         },
       })
 
@@ -174,7 +269,7 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
         type: 'circle',
         source: 'checkpoints-source',
         paint: {
-          'circle-radius': 10,
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 8, 7, 11],
           'circle-color': ['get', 'color'],
           'circle-stroke-width': 2,
           'circle-stroke-color': '#ffffff',
@@ -186,7 +281,7 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
         source: 'checkpoints-source',
         layout: {
           'text-field': ['get', 'badge'],
-          'text-size': 10,
+          'text-size': 8.5,
           'text-allow-overlap': true,
         },
         paint: { 'text-color': '#ffffff' },
@@ -263,7 +358,11 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
       if (allCoords.length > 1) {
         const bounds = new maplibregl.LngLatBounds(allCoords[0], allCoords[0])
         for (const pt of allCoords) bounds.extend(pt)
-        map.fitBounds(bounds, { padding: 48, maxZoom: 8, duration: 400 })
+        map.fitBounds(bounds, {
+          padding: { top: 64, bottom: 116, left: 48, right: 48 },
+          maxZoom: 8,
+          duration: 400,
+        })
       }
     }
     if (readyRef.current) syncData()
@@ -272,15 +371,16 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
 
   return (
     <div className="map-wrapper">
-      <div ref={containerRef} className="map-canvas" aria-label="Interactive route and weather map" />
-      <div className="map-legend">
+      <div className="map-legend-bar" aria-label="Weather risk legend">
         {(['LOW', 'MODERATE', 'HIGH', 'SEVERE', 'NO_TRAVEL', 'UNASSESSED'] as const).map((k) => (
           <span key={k} className="legend-item">
             <i style={{ backgroundColor: RISK_META[k].color }} />
-            {RISK_META[k].short}: {RISK_META[k].label}
+            <span className="legend-code">{RISK_META[k].short}</span>
+            <span className="legend-text">{RISK_META[k].label}</span>
           </span>
         ))}
       </div>
+      <div ref={containerRef} className="map-canvas" aria-label="Interactive route and weather map" />
     </div>
   )
 })

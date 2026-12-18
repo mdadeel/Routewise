@@ -1,7 +1,9 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider, useMutation, useQuery } from '@tanstack/react-query'
+import { Icon } from '../components/Icons'
 import { fetchHealth, fetchHeatmap, postPlan, ApiClientError } from '../lib/api'
 import type { PlanRequest, PlanResponse } from '../types/api'
+import { AnimatedCorridorBg } from '../features/trip-form/AnimatedCorridorBg'
 import { TripForm } from '../features/trip-form/TripForm'
 import { RouteComparison } from '../features/routes/RouteComparison'
 import { HeatmapControls } from '../features/heatmap/HeatmapControls'
@@ -19,10 +21,17 @@ const queryClient = new QueryClient({
 
 function PlannerWorkspace() {
   const mapRef = useRef<TripMapHandle | null>(null)
+  const dispatchRailRef = useRef<HTMLDivElement | null>(null)
+  const [sheetHeight, setSheetHeight] = useState(84)
   const [plan, setPlan] = useState<PlanResponse | null>(null)
+  const [lastRequest, setLastRequest] = useState<PlanRequest | null>(null)
+  const [editingTrip, setEditingTrip] = useState(true)
   const [selectedRouteId, setSelectedRouteId] = useState<string>('')
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[] | string>>({})
   const [serverError, setServerError] = useState<string | null>(null)
+  const [toastOpen, setToastOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
 
   const healthQuery = useQuery({
     queryKey: ['health'],
@@ -33,8 +42,11 @@ function PlannerWorkspace() {
     mutationFn: postPlan,
     onSuccess: (data) => {
       setPlan(data)
+      setEditingTrip(false)
       setFieldErrors({})
       setServerError(null)
+      setToastOpen(data.warnings.length > 0)
+      setNotifOpen(false)
       const preferred =
         data.recommendation.recommended_route_id ??
         data.recommendation.least_bad_route_id ??
@@ -61,79 +73,176 @@ function PlannerWorkspace() {
   const handlePlanSubmit = (payload: PlanRequest) => {
     setServerError(null)
     setFieldErrors({})
+    setLastRequest(payload)
     planMutation.mutate(payload)
   }
 
+  const showPlannerStage = editingTrip || !plan
+
+  useEffect(() => {
+    const el = dispatchRailRef.current
+    if (!el || showPlannerStage) return
+    const update = () => setSheetHeight(Math.ceil(el.getBoundingClientRect().height))
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [showPlannerStage, plan, mobileSheetOpen])
+
   return (
-    <div className="app-shell">
-      <header className="topbar">
+    <div className={`app-shell ${showPlannerStage ? 'is-hero' : ''}`}>
+      <header className={`topbar ${showPlannerStage ? 'topbar-dark' : ''}`}>
         <div className="brand">
+          <Icon name="route" size={18} className="brand-icon" />
           <strong>Routewise</strong>
           <span>Weather-Aware Truck Routing</span>
         </div>
-        <div className="status-chip">
-          {healthQuery.isError
-            ? 'API Offline'
-            : healthQuery.data?.mode === 'demo'
-              ? 'Demo Mode (Simulated)'
-              : 'Live Forecast Mode'}
+
+        <div className="topbar-actions">
+          {plan && !editingTrip && (
+            <button
+              type="button"
+              className="edit-trip-btn icon-only"
+              aria-label="Edit trip"
+              title="Edit trip"
+              onClick={() => setEditingTrip(true)}
+            >
+              <Icon name="edit" size={15} />
+            </button>
+          )}
+          {plan && editingTrip && (
+            <button
+              type="button"
+              className="edit-trip-btn"
+              onClick={() => setEditingTrip(false)}
+            >
+              <Icon name="arrow" size={14} />
+              <span>Back to Map</span>
+            </button>
+          )}
+          {plan && plan.warnings.length > 0 && (
+            <div className="notif-wrap">
+              <button
+                type="button"
+                className="notif-btn"
+                aria-label="Trip notices"
+                aria-expanded={notifOpen}
+                onClick={() => setNotifOpen((o) => !o)}
+              >
+                <Icon name="bell" size={15} />
+                <span className="notif-count">{plan.warnings.length}</span>
+              </button>
+              {notifOpen && (
+                <div className="notif-popover" role="dialog" aria-label="Trip notices">
+                  <div className="notif-popover-head">
+                    <strong>Route Notices</strong>
+                    <button
+                      type="button"
+                      className="icon-close-btn"
+                      aria-label="Close notices"
+                      onClick={() => setNotifOpen(false)}
+                    >
+                      <Icon name="close" size={14} />
+                    </button>
+                  </div>
+                  <div className="notif-list">
+                    {plan.warnings.map((w) => (
+                      <div key={w} className="notif-item">
+                        <Icon name="alert" size={14} className="warning-icon" />
+                        <span>{w}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {healthQuery.isError && (
+            <div className="status-chip">
+              <Icon name="shield" size={13} />
+              <span>API Offline</span>
+            </div>
+          )}
         </div>
       </header>
 
-      <main className="layout-grid">
-        <TripForm
-          loading={planMutation.isPending}
-          serverError={serverError}
-          fieldErrors={fieldErrors}
-          onSubmit={handlePlanSubmit}
-        />
-
-        <section className="results-column">
-          {planMutation.isPending && (
-            <div className="skeleton-card">
-              Evaluating 3 route options and checkpoint arrival weather...
-            </div>
-          )}
-
-          {!plan && !planMutation.isPending && (
-            <div className="empty-state">
-              <h1>Compare truck routes by arrival-time weather risk</h1>
+      {showPlannerStage ? (
+        <main className="hero-stage">
+          <AnimatedCorridorBg />
+          <div className="hero-content">
+            <div className="hero-copy">
+              <h1>
+                Route around the storm, <em>before</em> you roll.
+              </h1>
               <p>
-                Enter an origin, destination, departure time, and load weight—or click{' '}
-                <strong>Try an example trip</strong> to inspect all 3 route options, checkpoint
-                forecasts, and the 0–47h corridor heatmap.
+                Compare up to three highway routes using arrival-time weather forecasts,
+                load-weight wind rules, and a 48-hour corridor heatmap.
               </p>
             </div>
-          )}
+            <TripForm
+              loading={planMutation.isPending}
+              serverError={serverError}
+              fieldErrors={fieldErrors}
+              onSubmit={handlePlanSubmit}
+            />
+          </div>
+        </main>
+      ) : (
+        <main className="dispatch-layout">
+          <div className="dispatch-rail" ref={dispatchRailRef}>
+            <RouteComparison
+              routes={plan.routes}
+              recommendation={plan.recommendation}
+              selectedRouteId={selectedRouteId}
+              onSelectRoute={setSelectedRouteId}
+              mobileSheetOpen={mobileSheetOpen}
+              onMobileSheetToggle={() => setMobileSheetOpen((open) => !open)}
+              trip={{
+                originLabel: lastRequest?.origin.label ?? 'Origin',
+                destinationLabel: lastRequest?.destination.label ?? 'Destination',
+                departureUtc: plan.departure_utc,
+                displayTimezone: plan.display_timezone,
+                loadWeightLb: plan.load_weight_lb,
+                intervalMiles: plan.checkpoint_interval_miles,
+              }}
+            />
+          </div>
 
-          {plan && (
-            <>
-              {plan.warnings.length > 0 && (
-                <div className="warnings-strip">
+          {toastOpen && plan.warnings.length > 0 && (
+            <div className="toast-stack" role="status" aria-live="polite">
+              <div className="toast-card">
+                <Icon name="alert" size={15} className="warning-icon" />
+                <div className="toast-body">
                   {plan.warnings.map((w) => (
-                    <span key={w} className="warning-chip">
-                      {w}
-                    </span>
+                    <span key={w}>{w}</span>
                   ))}
                 </div>
-              )}
+                <button
+                  type="button"
+                  className="icon-close-btn"
+                  aria-label="Dismiss notice"
+                  onClick={() => setToastOpen(false)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+            </div>
+          )}
 
-              <RouteComparison
-                routes={plan.routes}
-                recommendation={plan.recommendation}
-                selectedRouteId={selectedRouteId}
-                onSelectRoute={setSelectedRouteId}
-              />
-
-              <div className="map-card">
-                <Suspense fallback={<div className="skeleton-card">Loading interactive map...</div>}>
-                  <TripMap
-                    ref={mapRef}
-                    routes={plan.routes}
-                    selectedRouteId={selectedRouteId}
-                    onSelectRoute={setSelectedRouteId}
-                  />
-                </Suspense>
+          <section className="map-stage" aria-label="Route map and forecast heatmap">
+            <div className="map-card">
+              <Suspense fallback={<div className="skeleton-card">Loading interactive map...</div>}>
+                <TripMap
+                  ref={mapRef}
+                  routes={plan.routes}
+                  selectedRouteId={selectedRouteId}
+                  onSelectRoute={setSelectedRouteId}
+                />
+              </Suspense>
+              <div
+                className={`heatmap-dock ${mobileSheetOpen ? 'is-hidden-mobile' : ''}`}
+                style={{ '--sheet-height': `${sheetHeight}px` } as React.CSSProperties}
+              >
                 <HeatmapControls
                   heatmap={heatmapQuery.data}
                   isLoading={heatmapQuery.isLoading}
@@ -141,10 +250,10 @@ function PlannerWorkspace() {
                   mapRef={mapRef}
                 />
               </div>
-            </>
-          )}
-        </section>
-      </main>
+            </div>
+          </section>
+        </main>
+      )}
     </div>
   )
 }
