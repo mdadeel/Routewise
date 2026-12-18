@@ -1,7 +1,9 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { RISK_META } from '../../lib/format'
+import { RISK_KEYS, RISK_META } from '../../lib/format'
+import { useTheme } from '../../lib/theme'
+import { useI18n, type TranslationKey } from '../../i18n'
 import type { CheckpointData, RouteData } from '../../types/api'
 
 export type GeoJsonFC = GeoJSON.FeatureCollection<GeoJSON.Geometry>
@@ -111,7 +113,7 @@ function buildCheckpointsGeoJson(route: RouteData | undefined): GeoJsonFC {
           sequence: cp.sequence,
           badge: `${meta.short}${cp.sequence}`,
           color: meta.color,
-          risk_label: meta.label,
+          risk: cp.risk,
           eta_local: cp.eta_local,
           distance_miles: cp.distance_miles,
           is_endpoint: idx === 0 || idx === route.checkpoints.length - 1 ? 1 : 0,
@@ -134,6 +136,10 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
   { routes, selectedRouteId, onSelectRoute },
   ref,
 ) {
+  const { t } = useI18n()
+  const tRef = useRef(t)
+  tRef.current = t
+  const [theme] = useTheme()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const readyRef = useRef(false)
@@ -159,6 +165,7 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
+    let pulseTimer: number | undefined
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: {
@@ -240,6 +247,18 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
 
       map.addSource('routes-source', { type: 'geojson', data: EMPTY_FC })
       map.addLayer({
+        id: 'routes-glow',
+        type: 'line',
+        source: 'routes-source',
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': ['get', 'color'],
+          'line-width': ['case', ['==', ['get', 'selected'], 1], 16, 0],
+          'line-blur': 8,
+          'line-opacity': ['case', ['==', ['get', 'selected'], 1], 0.42, 0],
+        },
+      })
+      map.addLayer({
         id: 'routes-casing',
         type: 'line',
         source: 'routes-source',
@@ -265,11 +284,30 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
 
       map.addSource('checkpoints-source', { type: 'geojson', data: EMPTY_FC })
       map.addLayer({
+        id: 'checkpoints-pulse',
+        type: 'circle',
+        source: 'checkpoints-source',
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 16, 7, 22],
+          'circle-color': ['get', 'color'],
+          'circle-opacity': 0.22,
+          'circle-blur': 1,
+        },
+      })
+      map.addLayer({
         id: 'checkpoints-circle',
         type: 'circle',
         source: 'checkpoints-source',
         paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 8, 7, 11],
+          'circle-radius': [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            4,
+            ['case', ['==', ['get', 'is_endpoint'], 1], 11, 7],
+            7,
+            ['case', ['==', ['get', 'is_endpoint'], 1], 15, 10],
+          ],
           'circle-color': ['get', 'color'],
           'circle-stroke-width': 2,
           'circle-stroke-color': '#ffffff',
@@ -297,16 +335,20 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
         if (!feature || feature.geometry.type !== 'Point') return
         const p = (feature.properties || {}) as Record<string, unknown>
         const coords = feature.geometry.coordinates as [number, number]
+        const tt = tRef.current
+        const riskText = tt(`riskLabel.${String(p.risk ?? 'UNASSESSED')}` as TranslationKey)
         const windText = p.wind != null ? `${p.wind} mph` : 'N/A'
-        const gustText = p.gusts != null ? ` (gusts ${p.gusts} mph)` : ''
+        const gustText = p.gusts != null ? ` (${tt('popup.wind')} ${p.gusts} mph)` : ''
         const rainText = p.rain != null ? `${p.rain} in/hr` : 'N/A'
         const snowText = p.snow != null ? `${p.snow} in/hr` : 'N/A'
         const html = `
           <div class="cp-popup">
-            <strong>CP #${escapeHtml(String(p.sequence))} · ${escapeHtml(String(p.risk_label))}</strong>
+            <strong>${tt('popup.cp')} #${escapeHtml(String(p.sequence))} · ${escapeHtml(riskText)}</strong>
             <div>${escapeHtml(String(p.distance_miles))} mi · ETA ${escapeHtml(String(p.eta_local))}</div>
-            <div>Wind: ${escapeHtml(windText + gustText)}</div>
-            <div>Rain: ${escapeHtml(rainText)} · Snow: ${escapeHtml(snowText)}</div>
+            <div>${escapeHtml(tt('popup.wind'))}: ${escapeHtml(windText + gustText)}</div>
+            <div>${escapeHtml(tt('popup.rain'))}: ${escapeHtml(rainText)} · ${escapeHtml(
+              tt('popup.snow'),
+            )}: ${escapeHtml(snowText)}</div>
             <div class="cp-reason">${escapeHtml(String(p.reason || ''))}</div>
           </div>
         `
@@ -323,6 +365,20 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
       map.on('mouseleave', 'checkpoints-circle', () => {
         map.getCanvas().style.cursor = ''
       })
+      // Gentle breathing pulse on the checkpoint halos.
+      let pulseOpacity = 0.16
+      let pulseDir = 1
+      pulseTimer = window.setInterval(() => {
+        pulseOpacity += pulseDir * 0.035
+        if (pulseOpacity > 0.34) {
+          pulseOpacity = 0.34
+          pulseDir = -1
+        } else if (pulseOpacity < 0.14) {
+          pulseOpacity = 0.14
+          pulseDir = 1
+        }
+        map.setPaintProperty('checkpoints-pulse', 'circle-opacity', pulseOpacity)
+      }, 90)
       readyRef.current = true
       if (pendingHeatmapRef.current) {
         const { fc, visible } = pendingHeatmapRef.current
@@ -337,11 +393,23 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
 
     mapRef.current = map
     return () => {
+      if (pulseTimer) window.clearInterval(pulseTimer)
       map.remove()
       mapRef.current = null
       readyRef.current = false
     }
   }, [])
+
+  // Restyle the basemap raster when the theme changes: dark mode desaturate/
+  // darkens the tiles; light mode keeps them natural.
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !readyRef.current) return
+    const dark = theme === 'dark'
+    map.setPaintProperty('osm-tiles', 'raster-brightness-max', dark ? 0.48 : 1.0)
+    map.setPaintProperty('osm-tiles', 'raster-contrast', dark ? 0.28 : 0.0)
+    map.setPaintProperty('osm-tiles', 'raster-saturation', dark ? -0.45 : 0.0)
+  }, [theme])
 
   useEffect(() => {
     const map = mapRef.current
@@ -371,16 +439,16 @@ export const TripMap = forwardRef<TripMapHandle, TripMapProps>(function TripMap(
 
   return (
     <div className="map-wrapper">
-      <div className="map-legend-bar" aria-label="Weather risk legend">
-        {(['LOW', 'MODERATE', 'HIGH', 'SEVERE', 'NO_TRAVEL', 'UNASSESSED'] as const).map((k) => (
+      <div className="map-legend-bar" aria-label={t('legend.aria')}>
+        {RISK_KEYS.map((k) => (
           <span key={k} className="legend-item">
             <i style={{ backgroundColor: RISK_META[k].color }} />
             <span className="legend-code">{RISK_META[k].short}</span>
-            <span className="legend-text">{RISK_META[k].label}</span>
+            <span className="legend-text">{t(`riskLabel.${k}` as TranslationKey)}</span>
           </span>
         ))}
       </div>
-      <div ref={containerRef} className="map-canvas" aria-label="Interactive route and weather map" />
+      <div ref={containerRef} className="map-canvas" aria-label={t('map.interactive.aria')} />
     </div>
   )
 })
