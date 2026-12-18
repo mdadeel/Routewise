@@ -1,6 +1,6 @@
 """External provider adapters and protocols."""
 
-from .geocoding import DemoGeocodingProvider, MapboxGeocodingProvider
+from .geocoding import DemoGeocodingProvider, MapboxGeocodingProvider, PhotonGeocodingProvider
 from .protocols import (
     GeocodingProvider,
     HourlyForecast,
@@ -10,7 +10,7 @@ from .protocols import (
     RoutingProvider,
     WeatherProvider,
 )
-from .routing import DemoRoutingProvider, MapboxRoutingProvider
+from .routing import DemoRoutingProvider, MapboxRoutingProvider, OsrmRoutingProvider
 from .weather import DemoWeatherProvider, OpenMeteoWeatherProvider
 
 __all__ = [
@@ -23,6 +23,8 @@ __all__ = [
     "MapboxGeocodingProvider",
     "MapboxRoutingProvider",
     "OpenMeteoWeatherProvider",
+    "OsrmRoutingProvider",
+    "PhotonGeocodingProvider",
     "ProviderError",
     "RouteOption",
     "RoutingProvider",

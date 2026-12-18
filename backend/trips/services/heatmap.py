@@ -92,21 +92,19 @@ def _nearest_index(times_epoch: list[float], target_epoch: float) -> int | None:
     return best_idx
 
 
-def _risk_for_hour(
-    forecast: HourlyForecast | None, target_epoch: float, load_weight_lb: float
-) -> int:
+def _sample_at_hour(
+    forecast: HourlyForecast | None, target_epoch: float
+) -> WeatherSample | None:
     if forecast is None or not forecast.times_epoch:
-        return -1
+        return None
     idx = _nearest_index(forecast.times_epoch, target_epoch)
     if idx is None:
-        return -1
-    sample = WeatherSample(
+        return None
+    return WeatherSample(
         wind_mph=forecast.wind_mph[idx] if idx < len(forecast.wind_mph) else None,
         rain_in_hr=forecast.rain_in_hr[idx] if idx < len(forecast.rain_in_hr) else None,
         snow_in_hr=forecast.snow_in_hr[idx] if idx < len(forecast.snow_in_hr) else None,
     )
-    risk = classify_risk_level(sample, load_weight_lb)
-    return int(risk) if risk is not None else -1
 
 
 def build_heatmap(
@@ -132,8 +130,10 @@ def build_heatmap(
     departure = datetime.fromtimestamp(ctx["departure_epoch"], tz=UTC)
     tz = ZoneInfo(ctx["display_timezone"])
     hours_meta = []
+    hour_epochs = []
     for h in range(HEATMAP_HOURS):
         dt = departure + timedelta(hours=h)
+        hour_epochs.append(dt.timestamp())
         local_dt = dt.astimezone(tz)
         hour_str = local_dt.strftime("%I %p").lstrip("0")
         hours_meta.append(
@@ -144,18 +144,52 @@ def build_heatmap(
             }
         )
 
+    severe_counts = [0] * HEATMAP_HOURS
+    high_counts = [0] * HEATMAP_HOURS
+    peak_wind = [0.0] * HEATMAP_HOURS
+    peak_rain = [0.0] * HEATMAP_HOURS
+    peak_snow = [0.0] * HEATMAP_HOURS
+
     cells = []
     for (lat, lon), fc in zip(points, forecasts, strict=False):
-        risks = [
-            _risk_for_hour(fc, (departure + timedelta(hours=h)).timestamp(), ctx["load_weight_lb"])
-            for h in range(HEATMAP_HOURS)
-        ]
+        risks: list[int] = []
+        for h in range(HEATMAP_HOURS):
+            sample = _sample_at_hour(fc, hour_epochs[h])
+            if sample is None:
+                risks.append(-1)
+                continue
+            risk = classify_risk_level(sample, ctx["load_weight_lb"])
+            val = int(risk) if risk is not None else -1
+            risks.append(val)
+            if val >= 3:
+                severe_counts[h] += 1
+            elif val == 2:
+                high_counts[h] += 1
+            if sample.wind_mph is not None and sample.wind_mph > peak_wind[h]:
+                peak_wind[h] = sample.wind_mph
+            if sample.rain_in_hr is not None and sample.rain_in_hr > peak_rain[h]:
+                peak_rain[h] = sample.rain_in_hr
+            if sample.snow_in_hr is not None and sample.snow_in_hr > peak_snow[h]:
+                peak_snow[h] = sample.snow_in_hr
         cells.append({"lat": lat, "lon": lon, "risks": risks})
+
+    hour_summaries = [
+        {
+            "offset": h,
+            "severe_or_worse_cells": severe_counts[h],
+            "high_cells": high_counts[h],
+            "peak_wind_mph": round(peak_wind[h], 1),
+            "peak_rain_in_hr": round(peak_rain[h], 2),
+            "peak_snow_in_hr": round(peak_snow[h], 2),
+        }
+        for h in range(HEATMAP_HOURS)
+    ]
 
     return {
         "assessment_id": assessment_id,
         "mode": ctx["mode"],
         "hour_count": HEATMAP_HOURS,
         "hours": hours_meta,
+        "hour_summaries": hour_summaries,
         "cells": cells,
     }

@@ -114,11 +114,21 @@ export interface HeatmapCell {
   risks: number[]
 }
 
+export interface HeatmapHourSummary {
+  offset: number
+  severe_or_worse_cells: number
+  high_cells: number
+  peak_wind_mph: number
+  peak_rain_in_hr: number
+  peak_snow_in_hr: number
+}
+
 export interface HeatmapResponse {
   assessment_id: string
   mode: 'demo' | 'live'
   hour_count: number
   hours: HeatmapHourMeta[]
+  hour_summaries?: HeatmapHourSummary[]
   cells: HeatmapCell[]
 }
 

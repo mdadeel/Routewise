@@ -1,18 +1,48 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icon } from '../../components/Icons'
 import { fetchGeocode } from '../../lib/api'
 import { defaultDepartureInput, wallTimeToIso } from '../../lib/format'
 import type { GeocodeCandidate, LocationPoint, PlanRequest } from '../../types/api'
 
-const EXAMPLE_ORIGIN: LocationPoint = {
-  label: 'Chicago, Illinois, United States',
-  lat: 41.8781,
-  lon: -87.6298,
+interface PresetTrip {
+  id: string
+  label: string
+  origin: LocationPoint
+  destination: LocationPoint
+  timezone: string
+  weight: string
+  interval: 10 | 25 | 50
 }
-const EXAMPLE_DESTINATION: LocationPoint = {
-  label: 'St. Louis, Missouri, United States',
-  lat: 38.627,
-  lon: -90.1994,
-}
+
+const PRESET_TRIPS: PresetTrip[] = [
+  {
+    id: 'chi-stl',
+    label: 'Chicago -> St. Louis · 35k lb',
+    origin: { label: 'Chicago, Illinois, United States', lat: 41.8781, lon: -87.6298 },
+    destination: { label: 'St. Louis, Missouri, United States', lat: 38.627, lon: -90.1994 },
+    timezone: 'America/Chicago',
+    weight: '35000',
+    interval: 25,
+  },
+  {
+    id: 'dal-den',
+    label: 'Dallas -> Denver · 42k lb',
+    origin: { label: 'Dallas, Texas, United States', lat: 32.7767, lon: -96.797 },
+    destination: { label: 'Denver, Colorado, United States', lat: 39.7392, lon: -104.9903 },
+    timezone: 'America/Denver',
+    weight: '42000',
+    interval: 50,
+  },
+  {
+    id: 'sea-pdx',
+    label: 'Seattle -> Portland · 28k lb',
+    origin: { label: 'Seattle, Washington, United States', lat: 47.6062, lon: -122.3321 },
+    destination: { label: 'Portland, Oregon, United States', lat: 45.5152, lon: -122.6784 },
+    timezone: 'America/Los_Angeles',
+    weight: '28000',
+    interval: 10,
+  },
+]
 
 interface LocationFieldProps {
   label: string
@@ -58,7 +88,8 @@ function LocationField({
   return (
     <div className="field-group">
       <label className="field-label">{label}</label>
-      <div className={`input-wrap ${error ? 'has-error' : ''}`}>
+      <div className={`input-wrap has-icon ${error ? 'has-error' : ''}`}>
+        <Icon name="pin" size={15} className="input-icon" />
         <input
           type="text"
           value={value}
@@ -107,16 +138,17 @@ interface TripFormProps {
 }
 
 export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFormProps) {
-  const [timezoneName, setTimezoneName] = useState('America/Chicago')
+  const defaultPreset = PRESET_TRIPS[0]
+  const [timezoneName, setTimezoneName] = useState(defaultPreset.timezone)
   const [departureLocal, setDepartureLocal] = useState(() =>
-    defaultDepartureInput('America/Chicago'),
+    defaultDepartureInput(defaultPreset.timezone),
   )
-  const [originText, setOriginText] = useState(EXAMPLE_ORIGIN.label)
-  const [destText, setDestText] = useState(EXAMPLE_DESTINATION.label)
-  const [origin, setOrigin] = useState<LocationPoint | null>(EXAMPLE_ORIGIN)
-  const [destination, setDestination] = useState<LocationPoint | null>(EXAMPLE_DESTINATION)
-  const [loadWeight, setLoadWeight] = useState('35000')
-  const [interval, setInterval] = useState<10 | 25 | 50>(25)
+  const [originText, setOriginText] = useState(defaultPreset.origin.label)
+  const [destText, setDestText] = useState(defaultPreset.destination.label)
+  const [origin, setOrigin] = useState<LocationPoint | null>(defaultPreset.origin)
+  const [destination, setDestination] = useState<LocationPoint | null>(defaultPreset.destination)
+  const [loadWeight, setLoadWeight] = useState(defaultPreset.weight)
+  const [interval, setInterval] = useState<10 | 25 | 50>(defaultPreset.interval)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
 
   const errFor = (key: string): string | undefined => {
@@ -162,142 +194,184 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
     })
   }
 
-  const runExampleTrip = () => {
-    const tz = 'America/Chicago'
-    const dep = defaultDepartureInput(tz)
-    setOrigin(EXAMPLE_ORIGIN)
-    setOriginText(EXAMPLE_ORIGIN.label)
-    setDestination(EXAMPLE_DESTINATION)
-    setDestText(EXAMPLE_DESTINATION.label)
-    setTimezoneName(tz)
+  const runPreset = (preset: PresetTrip) => {
+    const dep = defaultDepartureInput(preset.timezone)
+    setOrigin(preset.origin)
+    setOriginText(preset.origin.label)
+    setDestination(preset.destination)
+    setDestText(preset.destination.label)
+    setTimezoneName(preset.timezone)
     setDepartureLocal(dep)
-    setLoadWeight('35000')
-    setInterval(25)
-    submitWith(EXAMPLE_ORIGIN, EXAMPLE_DESTINATION, dep, tz, '35000', 25)
+    setLoadWeight(preset.weight)
+    setInterval(preset.interval)
+    submitWith(preset.origin, preset.destination, dep, preset.timezone, preset.weight, preset.interval)
   }
 
   return (
-    <aside className="trip-form-card">
-      <div className="form-header">
-        <h2>Plan Route</h2>
-        <button
-          type="button"
-          className="example-btn"
-          onClick={runExampleTrip}
-          disabled={loading}
-        >
-          Try an example trip
-        </button>
-      </div>
-
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          submitWith(origin, destination, departureLocal, timezoneName, loadWeight, interval)
-        }}
-      >
-        <LocationField
-          label="Origin"
-          value={originText}
-          selected={origin}
-          placeholder="City or address"
-          error={errFor('origin')}
-          onTextChange={(t) => {
-            setOriginText(t)
-            setOrigin(null)
-          }}
-          onSelect={(pt) => {
-            setOrigin(pt)
-            setOriginText(pt.label)
-          }}
-        />
-
-        <LocationField
-          label="Destination"
-          value={destText}
-          selected={destination}
-          placeholder="City or address"
-          error={errFor('destination')}
-          onTextChange={(t) => {
-            setDestText(t)
-            setDestination(null)
-          }}
-          onSelect={(pt) => {
-            setDestination(pt)
-            setDestText(pt.label)
-          }}
-        />
-
-        <div className="field-group">
-          <label className="field-label" htmlFor="departure-input">
-            Departure date &amp; time
-          </label>
-          <input
-            id="departure-input"
-            type="datetime-local"
-            value={departureLocal}
-            onChange={(e) => setDepartureLocal(e.target.value)}
-          />
-          <select
-            aria-label="Display timezone"
-            value={timezoneName}
-            onChange={(e) => setTimezoneName(e.target.value)}
+    <div className="composer-stack">
+      <aside className="trip-form-card">
+        <div className="form-header">
+          <div className="form-title-row">
+            <Icon name="route" size={18} className="accent-icon" />
+            <h2>Plan Corridor</h2>
+          </div>
+          <button
+            type="button"
+            className="example-btn"
+            onClick={() => runPreset(PRESET_TRIPS[0])}
+            disabled={loading}
           >
-            <option value="America/Chicago">America/Chicago (CT)</option>
-            <option value="America/New_York">America/New_York (ET)</option>
-            <option value="America/Denver">America/Denver (MT)</option>
-            <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
-            <option value="UTC">UTC</option>
-          </select>
-          {errFor('departure_at') && (
-            <span className="field-error">{errFor('departure_at')}</span>
-          )}
+            Try an example trip
+          </button>
         </div>
 
-        <div className="form-split">
-          <div className="field-group">
-            <label className="field-label" htmlFor="weight-input">
-              Load weight (lb)
-            </label>
-            <input
-              id="weight-input"
-              type="number"
-              min={1}
-              max={80000}
-              value={loadWeight}
-              onChange={(e) => setLoadWeight(e.target.value)}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            submitWith(origin, destination, departureLocal, timezoneName, loadWeight, interval)
+          }}
+        >
+          <div className="form-split-locations">
+            <LocationField
+              label="Origin"
+              value={originText}
+              selected={origin}
+              placeholder="City or address"
+              error={errFor('origin')}
+              onTextChange={(t) => {
+                setOriginText(t)
+                setOrigin(null)
+              }}
+              onSelect={(pt) => {
+                setOrigin(pt)
+                setOriginText(pt.label)
+              }}
             />
-            {errFor('load_weight_lb') && (
-              <span className="field-error">{errFor('load_weight_lb')}</span>
-            )}
+
+            <LocationField
+              label="Destination"
+              value={destText}
+              selected={destination}
+              placeholder="City or address"
+              error={errFor('destination')}
+              onTextChange={(t) => {
+                setDestText(t)
+                setDestination(null)
+              }}
+              onSelect={(pt) => {
+                setDestination(pt)
+                setDestText(pt.label)
+              }}
+            />
           </div>
 
-          <div className="field-group">
-            <label className="field-label" htmlFor="interval-select">
-              Checkpoint interval
-            </label>
-            <select
-              id="interval-select"
-              value={interval}
-              onChange={(e) => setInterval(Number(e.target.value) as 10 | 25 | 50)}
-            >
-              <option value={10}>10 miles</option>
-              <option value={25}>25 miles</option>
-              <option value={50}>50 miles</option>
-            </select>
-          </div>
-        </div>
+          <div className="form-triple">
+            <div className="field-group">
+              <label className="field-label" htmlFor="departure-input">
+                Departure
+              </label>
+              <div className={`input-wrap has-icon ${errFor('departure_at') ? 'has-error' : ''}`}>
+                <Icon name="clock" size={15} className="input-icon" />
+                <input
+                  id="departure-input"
+                  type="datetime-local"
+                  value={departureLocal}
+                  onChange={(e) => setDepartureLocal(e.target.value)}
+                />
+              </div>
+              {errFor('departure_at') && (
+                <span className="field-error">{errFor('departure_at')}</span>
+              )}
+            </div>
 
-        <button type="submit" className="submit-btn" disabled={loading}>
-          {loading ? 'Evaluating routes...' : 'Analyze Routes'}
-        </button>
+            <div className="field-group">
+              <label className="field-label" htmlFor="tz-select">
+                Timezone
+              </label>
+              <div className="input-wrap has-icon">
+                <Icon name="globe" size={15} className="input-icon" />
+                <select
+                  id="tz-select"
+                  aria-label="Display timezone"
+                  value={timezoneName}
+                  onChange={(e) => setTimezoneName(e.target.value)}
+                >
+                  <option value="America/Chicago">America/Chicago (CT)</option>
+                  <option value="America/New_York">America/New_York (ET)</option>
+                  <option value="America/Denver">America/Denver (MT)</option>
+                  <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
+                  <option value="UTC">UTC</option>
+                </select>
+              </div>
+            </div>
 
-        {serverError && (
-          <div className="alert-error" role="alert">
-            {serverError}
+            <div className="field-group">
+              <label className="field-label" htmlFor="weight-input">
+                Load (lb)
+              </label>
+              <div className={`input-wrap has-icon ${errFor('load_weight_lb') ? 'has-error' : ''}`}>
+                <Icon name="truck" size={15} className="input-icon" />
+                <input
+                  id="weight-input"
+                  type="number"
+                  min={1}
+                  max={80000}
+                  value={loadWeight}
+                  onChange={(e) => setLoadWeight(e.target.value)}
+                />
+              </div>
+              <span className="field-hint">&gt;30k / &gt;40k lb tightens wind limits</span>
+              {errFor('load_weight_lb') && (
+                <span className="field-error">{errFor('load_weight_lb')}</span>
+              )}
+            </div>
           </div>
-        )}
-      </form>
-    </aside>
+
+          <div className="composer-footer">
+            <div className="interval-group">
+              <span className="interval-caption">Sample every</span>
+              <div className="interval-pills" role="group" aria-label="Checkpoint interval">
+                {([10, 25, 50] as const).map((miles) => (
+                  <button
+                    key={miles}
+                    type="button"
+                    className={`interval-pill ${interval === miles ? 'is-active' : ''}`}
+                    onClick={() => setInterval(miles)}
+                  >
+                    {miles} mi
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button type="submit" className="submit-btn" disabled={loading}>
+              <span>{loading ? 'Analyzing routes...' : 'Analyze Routes'}</span>
+              <Icon name="arrow" size={16} />
+            </button>
+          </div>
+
+          {serverError && (
+            <div className="alert-error" role="alert">
+              {serverError}
+            </div>
+          )}
+        </form>
+      </aside>
+
+      <div className="preset-chips" aria-label="Sample truck corridors">
+        {PRESET_TRIPS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            className="preset-chip"
+            disabled={loading}
+            onClick={() => runPreset(preset)}
+          >
+            <Icon name="wind" size={14} className="chip-icon" />
+            <span>{preset.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
