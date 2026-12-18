@@ -100,7 +100,7 @@ function PlannerWorkspace() {
     <div className={`app-shell ${showPlannerStage ? 'is-hero' : ''}`}>
       <header className="topbar">
         <div className="brand">
-          <Icon name="route" size={18} className="brand-icon" />
+          <img src="/logo.svg" width={24} height={24} alt="" className="brand-icon" />
           <strong>Routewise</strong>
           <span>{t('brand.tagline')}</span>
         </div>
