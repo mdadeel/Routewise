@@ -131,7 +131,14 @@ def _build_rationale(winner: RouteMetrics, others: list[RouteMetrics]) -> str:
         vs = " and ".join(f"{a:.2f}" for a in other_avg)
         return f"Lowest average risk ({w_avg:.2f} vs {vs}){_duration_note(winner, others)}."
     w_min = round(winner.duration_seconds / 60.0)
-    other_min = " and ".join(f"{round(r.duration_seconds / 60.0)} min" for r in others)
+    other_mins = [round(r.duration_seconds / 60.0) for r in others]
+    if any(m == w_min for m in other_mins):
+        fastest_other = min(r.duration_seconds for r in others)
+        diff_s = round(fastest_other - winner.duration_seconds)
+        if diff_s > 0:
+            return f"Faster by {diff_s}s after tied weather risk."
+        return "Tied on weather risk and travel time."
+    other_min = " and ".join(f"{m} min" for m in other_mins)
     return f"Shortest travel time ({w_min} min vs {other_min}) after tied weather risk."
 
 

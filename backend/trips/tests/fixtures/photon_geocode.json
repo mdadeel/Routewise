@@ -1,0 +1,15 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [-87.6298, 41.8781] },
+      "properties": {
+        "osm_id": 122604,
+        "name": "Chicago",
+        "state": "Illinois",
+        "country": "United States"
+      }
+    }
+  ]
+}

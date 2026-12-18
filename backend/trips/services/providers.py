@@ -11,13 +11,15 @@ from trips.integrations import (
     MapboxGeocodingProvider,
     MapboxRoutingProvider,
     OpenMeteoWeatherProvider,
+    OsrmRoutingProvider,
+    PhotonGeocodingProvider,
     RoutingProvider,
     WeatherProvider,
 )
 
 
 def get_providers() -> tuple[GeocodingProvider, RoutingProvider, WeatherProvider, str]:
-    """Return (geocoder, router, weather, mode) based on settings.DEMO_MODE."""
+    """Return (geocoder, router, weather, mode) based on settings."""
     if getattr(settings, "DEMO_MODE", True):
         return (
             DemoGeocodingProvider(),
@@ -25,11 +27,19 @@ def get_providers() -> tuple[GeocodingProvider, RoutingProvider, WeatherProvider
             DemoWeatherProvider(),
             "demo",
         )
-    token = getattr(settings, "MAPBOX_ACCESS_TOKEN", "")
+    token = getattr(settings, "MAPBOX_ACCESS_TOKEN", "").strip()
     timeout = getattr(settings, "PROVIDER_TIMEOUT_SECONDS", 10.0)
+    if token:
+        return (
+            MapboxGeocodingProvider(token, timeout=timeout),
+            MapboxRoutingProvider(token, timeout=timeout),
+            OpenMeteoWeatherProvider(timeout=timeout),
+            "live",
+        )
+    # Free zero-key live stack: Photon (OSM) + OSRM (OSM) + Open-Meteo.
     return (
-        MapboxGeocodingProvider(token, timeout=timeout),
-        MapboxRoutingProvider(token, timeout=timeout),
+        PhotonGeocodingProvider(timeout=timeout),
+        OsrmRoutingProvider(timeout=timeout),
         OpenMeteoWeatherProvider(timeout=timeout),
         "live",
     )

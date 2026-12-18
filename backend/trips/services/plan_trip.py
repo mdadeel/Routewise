@@ -112,7 +112,12 @@ def _serialize_checkpoint(
     missing_reasons = {k: err for k in ("wind", "rain", "snow")} if err else None
     assessed = assess_checkpoint(sample, load_weight_lb, missing_reasons=missing_reasons)
     cp_id = f"{route_id}_cp_{seq}"
-    local_eta = eta.astimezone(ZoneInfo(tz_name)).strftime("%Y-%m-%d %H:%M %Z")
+    local_eta = (
+        (eta + __import__("datetime").timedelta(seconds=30))
+        .replace(second=0, microsecond=0)
+        .astimezone(ZoneInfo(tz_name))
+        .strftime("%Y-%m-%d %H:%M %Z")
+    )
 
     payload = {
         "checkpoint_id": cp_id,

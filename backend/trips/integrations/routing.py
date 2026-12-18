@@ -4,10 +4,51 @@ from __future__ import annotations
 import math
 from urllib.parse import urlencode
 
+from django.core.cache import cache
+
 from .http import get_json_with_retry
 from .protocols import ProviderError, RouteOption
 
 METERS_PER_MILE = 1609.344
+
+
+class OsrmRoutingProvider:
+    """Free OpenStreetMap routing via OSRM public API (no API key required)."""
+
+    name = "OSRM (OSM)"
+    truck_restrictions_supported = False
+
+    def __init__(self, timeout: float = 10.0) -> None:
+        self.timeout = timeout
+
+    def routes(
+        self,
+        origin: dict[str, float],
+        destination: dict[str, float],
+        departure_at_iso: str | None = None,
+    ) -> list[RouteOption]:
+        coords = f"{origin['lon']},{origin['lat']};{destination['lon']},{destination['lat']}"
+        cache_key = f"route:osrm:{coords}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached  # type: ignore[no-any-return]
+        params = urlencode(
+            {
+                "alternatives": "3",
+                "geometries": "geojson",
+                "overview": "full",
+                "steps": "true",
+            }
+        )
+        data = get_json_with_retry(
+            f"https://router.project-osrm.org/route/v1/driving/{coords}?{params}",
+            provider=self.name,
+            timeout=self.timeout,
+        )
+        out = _parse_mapbox_routes(data)
+        if out:
+            cache.set(cache_key, out, timeout=600)
+        return out
 
 
 class MapboxRoutingProvider:

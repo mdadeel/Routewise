@@ -3,8 +3,60 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
+from django.core.cache import cache
+
 from .http import get_json_with_retry
 from .protocols import LocationCandidate, ProviderError
+
+
+class PhotonGeocodingProvider:
+    """Free OpenStreetMap-backed geocoding via Photon (no API key required)."""
+
+    name = "Photon (OSM)"
+
+    def __init__(self, timeout: float = 10.0) -> None:
+        self.timeout = timeout
+
+    def geocode(self, query: str, limit: int = 5) -> list[LocationCandidate]:
+        cache_key = f"geocode:photon:{query.lower().strip()}:{limit}"
+        cached = cache.get(cache_key)
+        if cached is not None:
+            return cached  # type: ignore[no-any-return]
+        params = urlencode({"q": query, "limit": limit})
+        data = get_json_with_retry(
+            f"https://photon.komoot.io/api/?{params}",
+            provider=self.name,
+            timeout=self.timeout,
+        )
+        out = _parse_photon_candidates(data)
+        cache.set(cache_key, out, timeout=600)
+        return out
+
+
+def _parse_photon_candidates(data: dict) -> list[LocationCandidate]:
+    out: list[LocationCandidate] = []
+    for idx, feature in enumerate(data.get("features", [])):
+        props = feature.get("properties") or {}
+        coords = (feature.get("geometry") or {}).get("coordinates") or []
+        if len(coords) != 2:
+            continue
+        parts = [
+            str(props[k])
+            for k in ("name", "city", "state", "country")
+            if props.get(k)
+        ]
+        deduped = list(dict.fromkeys(parts))
+        label = ", ".join(deduped) if deduped else "Unknown place"
+        out.append(
+            LocationCandidate(
+                id=str(props.get("osm_id") or f"photon_{idx}"),
+                label=label,
+                context=deduped,
+                lat=float(coords[1]),
+                lon=float(coords[0]),
+            )
+        )
+    return out
 
 
 class MapboxGeocodingProvider:
