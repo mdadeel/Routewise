@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../components/Icons'
 import type { GeoJsonFC, TripMapHandle } from '../map/TripMap'
+import { useI18n } from '../../i18n'
 import type { HeatmapResponse } from '../../types/api'
 
 interface HeatmapControlsProps {
@@ -16,6 +17,7 @@ export function HeatmapControls({
   isError,
   mapRef,
 }: HeatmapControlsProps) {
+  const { t } = useI18n()
   const [hourIndex, setHourIndex] = useState(0)
   const [enabled, setEnabled] = useState(true)
   const [playing, setPlaying] = useState(false)
@@ -63,7 +65,7 @@ export function HeatmapControls({
   if (isError) {
     return (
       <div className="heatmap-bar heatmap-warn">
-        Corridor heatmap unavailable right now; route risk assessment remains valid.
+        {t('heatmap.unavailable')}
       </div>
     )
   }
@@ -71,7 +73,7 @@ export function HeatmapControls({
   if (isLoading || !heatmap) {
     return (
       <div className="heatmap-bar">
-        <span>Loading 48-hour corridor forecast...</span>
+        <span>{t('heatmap.loading')}</span>
       </div>
     )
   }
@@ -87,10 +89,10 @@ export function HeatmapControls({
           className="play-btn"
           onClick={() => setPlaying((p) => !p)}
           disabled={!enabled}
-          aria-label={playing ? 'Pause forecast playback' : 'Play forecast playback'}
+          aria-label={playing ? t('heatmap.pauseAria') : t('heatmap.playAria')}
         >
           <Icon name={playing ? 'pause' : 'play'} size={12} />
-          <span>{playing ? 'Pause' : 'Play'}</span>
+          <span>{playing ? t('heatmap.pause') : t('heatmap.play')}</span>
         </button>
 
         <input
@@ -100,7 +102,7 @@ export function HeatmapControls({
           step={1}
           value={hourIndex}
           disabled={!enabled}
-          aria-label="Corridor forecast hour offset"
+          aria-label={t('heatmap.sliderAria')}
           onChange={(e) => {
             setPlaying(false)
             setHourIndex(Number(e.target.value))
@@ -120,31 +122,33 @@ export function HeatmapControls({
             checked={enabled}
             onChange={(e) => setEnabled(e.target.checked)}
           />
-          <span>Heatmap (0–47h)</span>
+          <span>{t('heatmap.toggle')}</span>
         </label>
 
         {currentSummary && (
           <div className="heatmap-stats">
             <span>
-              Wind <b>{currentSummary.peak_wind_mph} mph</b>
+              {t('heatmap.wind')} <b>{currentSummary.peak_wind_mph} mph</b>
             </span>
             {currentSummary.peak_rain_in_hr > 0 && (
               <span>
-                Rain <b>{currentSummary.peak_rain_in_hr} in/hr</b>
+                {t('heatmap.rain')} <b>{currentSummary.peak_rain_in_hr} in/hr</b>
               </span>
             )}
             {currentSummary.peak_snow_in_hr > 0 && (
               <span>
-                Snow <b>{currentSummary.peak_snow_in_hr} in/hr</b>
+                {t('heatmap.snow')} <b>{currentSummary.peak_snow_in_hr} in/hr</b>
               </span>
             )}
             {currentSummary.severe_or_worse_cells > 0 && (
               <span className="stat-danger">
-                {currentSummary.severe_or_worse_cells} Severe/X
+                {currentSummary.severe_or_worse_cells} {t('heatmap.severe')}
               </span>
             )}
             {currentSummary.high_cells > 0 && (
-              <span className="stat-warn">{currentSummary.high_cells} High</span>
+              <span className="stat-warn">
+                {currentSummary.high_cells} {t('heatmap.high')}
+              </span>
             )}
           </div>
         )}

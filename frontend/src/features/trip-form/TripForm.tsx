@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/Icons'
 import { fetchGeocode } from '../../lib/api'
 import { defaultDepartureInput, wallTimeToIso } from '../../lib/format'
+import { useI18n } from '../../i18n'
 import type { GeocodeCandidate, LocationPoint, PlanRequest } from '../../types/api'
 
 interface PresetTrip {
@@ -44,6 +45,14 @@ const PRESET_TRIPS: PresetTrip[] = [
   },
 ]
 
+const TIMEZONE_OPTIONS = [
+  { value: 'America/Chicago', label: 'America/Chicago (CT)' },
+  { value: 'America/New_York', label: 'America/New_York (ET)' },
+  { value: 'America/Denver', label: 'America/Denver (MT)' },
+  { value: 'America/Los_Angeles', label: 'America/Los_Angeles (PT)' },
+  { value: 'UTC', label: 'UTC' },
+]
+
 interface LocationFieldProps {
   label: string
   value: string
@@ -63,23 +72,33 @@ function LocationField({
   onTextChange,
   onSelect,
 }: LocationFieldProps) {
+  const { t } = useI18n()
   const [candidates, setCandidates] = useState<GeocodeCandidate[]>([])
   const [open, setOpen] = useState(false)
+  const [geocodeError, setGeocodeError] = useState(false)
+  const [loading, setLoading] = useState(false)
   const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
     window.clearTimeout(timer.current)
     if (!value || value.trim().length < 2 || selected?.label === value) {
       setCandidates([])
+      setGeocodeError(false)
+      setLoading(false)
       return
     }
     timer.current = window.setTimeout(async () => {
+      setLoading(true)
+      setGeocodeError(false)
       try {
         const res = await fetchGeocode(value.trim(), 5)
         setCandidates(res.candidates)
         setOpen(true)
       } catch {
         setCandidates([])
+        setGeocodeError(true)
+      } finally {
+        setLoading(false)
       }
     }, 300)
     return () => window.clearTimeout(timer.current)
@@ -102,29 +121,51 @@ function LocationField({
             setOpen(true)
           }}
         />
-        {selected && <span className="check-badge" aria-label="Selected">✓</span>}
-        {open && candidates.length > 0 && (
-          <div className="suggestions-list" role="listbox" aria-label={`${label} suggestions`}>
-            {candidates.map((c) => (
-              <button
-                key={c.id || c.label}
-                type="button"
-                role="option"
-                className="suggestion-item"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  onSelect({ label: c.label, lat: c.lat, lon: c.lon })
-                  setOpen(false)
-                  setCandidates([])
-                }}
-              >
-                <strong>{c.label}</strong>
-                <small>{c.context.slice(-2).join(' · ')}</small>
-              </button>
-            ))}
+        {selected && (
+          <span className="check-badge" aria-label={t('location.selected')}>
+            ✓
+          </span>
+        )}
+        {open && (
+          <div
+            className="suggestions-list"
+            role="listbox"
+            aria-label={t('location.suggestions', { field: label })}
+          >
+            {loading ? (
+              <div className="suggestion-loading">
+                <span className="skeleton-shimmer" />
+                <span>{t('location.searching')}</span>
+              </div>
+            ) : candidates.length > 0 ? (
+              candidates.map((c) => (
+                <button
+                  key={c.id || c.label}
+                  type="button"
+                  role="option"
+                  className="suggestion-item"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onSelect({ label: c.label, lat: c.lat, lon: c.lon })
+                    setOpen(false)
+                    setCandidates([])
+                    setGeocodeError(false)
+                  }}
+                >
+                  <Icon name="pin" size={15} className="suggestion-icon" />
+                  <span className="suggestion-text">
+                    <strong>{c.label}</strong>
+                    <small>{c.context.slice(-2).join(' · ')}</small>
+                  </span>
+                </button>
+              ))
+            ) : null}
           </div>
         )}
       </div>
+      {geocodeError && !error && (
+        <span className="field-error">{t('location.unavailable')}</span>
+      )}
       {error && <span className="field-error">{error}</span>}
     </div>
   )
@@ -138,6 +179,7 @@ interface TripFormProps {
 }
 
 export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFormProps) {
+  const { t } = useI18n()
   const defaultPreset = PRESET_TRIPS[0]
   const [timezoneName, setTimezoneName] = useState(defaultPreset.timezone)
   const [departureLocal, setDepartureLocal] = useState(() =>
@@ -167,21 +209,21 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
     intv: 10 | 25 | 50,
   ) => {
     const errs: Record<string, string> = {}
-    if (!orig) errs.origin = 'Select an origin from suggestions.'
-    if (!dest) errs.destination = 'Select a destination from suggestions.'
+    if (!orig) errs.origin = t('err.origin')
+    if (!dest) errs.destination = t('err.destination')
     const lb = Number(weightStr)
     if (!Number.isFinite(lb) || lb < 1 || lb > 80000) {
-      errs.load_weight_lb = 'Enter a load weight between 1 and 80,000 lb.'
+      errs.load_weight_lb = t('err.weight')
     }
-    if (!dep) errs.departure_at = 'Select a departure date and time.'
+    if (!dep) errs.departure_at = t('err.departure')
     setLocalErrors(errs)
     if (Object.keys(errs).length > 0 || !orig || !dest) return
 
     let iso: string
     try {
       iso = wallTimeToIso(dep, tz)
-    } catch (e) {
-      setLocalErrors({ departure_at: (e as Error).message })
+    } catch {
+      setLocalErrors({ departure_at: t('err.departure') })
       return
     }
     onSubmit({
@@ -213,7 +255,7 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
         <div className="form-header">
           <div className="form-title-row">
             <Icon name="route" size={18} className="accent-icon" />
-            <h2>Plan Corridor</h2>
+            <h2>{t('form.title')}</h2>
           </div>
           <button
             type="button"
@@ -221,7 +263,7 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
             onClick={() => runPreset(PRESET_TRIPS[0])}
             disabled={loading}
           >
-            Try an example trip
+            {t('form.example')}
           </button>
         </div>
 
@@ -233,13 +275,13 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
         >
           <div className="form-split-locations">
             <LocationField
-              label="Origin"
+              label={t('origin')}
               value={originText}
               selected={origin}
-              placeholder="City or address"
+              placeholder={t('location.placeholder')}
               error={errFor('origin')}
-              onTextChange={(t) => {
-                setOriginText(t)
+              onTextChange={(txt) => {
+                setOriginText(txt)
                 setOrigin(null)
               }}
               onSelect={(pt) => {
@@ -249,13 +291,13 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
             />
 
             <LocationField
-              label="Destination"
+              label={t('destination')}
               value={destText}
               selected={destination}
-              placeholder="City or address"
+              placeholder={t('location.placeholder')}
               error={errFor('destination')}
-              onTextChange={(t) => {
-                setDestText(t)
+              onTextChange={(txt) => {
+                setDestText(txt)
                 setDestination(null)
               }}
               onSelect={(pt) => {
@@ -268,7 +310,7 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
           <div className="form-triple">
             <div className="field-group">
               <label className="field-label" htmlFor="departure-input">
-                Departure
+                {t('departure')}
               </label>
               <div className={`input-wrap has-icon ${errFor('departure_at') ? 'has-error' : ''}`}>
                 <Icon name="clock" size={15} className="input-icon" />
@@ -286,28 +328,28 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
 
             <div className="field-group">
               <label className="field-label" htmlFor="tz-select">
-                Timezone
+                {t('timezone')}
               </label>
               <div className="input-wrap has-icon">
                 <Icon name="globe" size={15} className="input-icon" />
                 <select
                   id="tz-select"
-                  aria-label="Display timezone"
+                  aria-label={t('timezone.aria')}
                   value={timezoneName}
                   onChange={(e) => setTimezoneName(e.target.value)}
                 >
-                  <option value="America/Chicago">America/Chicago (CT)</option>
-                  <option value="America/New_York">America/New_York (ET)</option>
-                  <option value="America/Denver">America/Denver (MT)</option>
-                  <option value="America/Los_Angeles">America/Los_Angeles (PT)</option>
-                  <option value="UTC">UTC</option>
+                  {TIMEZONE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
 
             <div className="field-group">
               <label className="field-label" htmlFor="weight-input">
-                Load (lb)
+                {t('load')}
               </label>
               <div className={`input-wrap has-icon ${errFor('load_weight_lb') ? 'has-error' : ''}`}>
                 <Icon name="truck" size={15} className="input-icon" />
@@ -320,7 +362,7 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
                   onChange={(e) => setLoadWeight(e.target.value)}
                 />
               </div>
-              <span className="field-hint">&gt;30k / &gt;40k lb tightens wind limits</span>
+              <span className="field-hint">{t('load.hint')}</span>
               {errFor('load_weight_lb') && (
                 <span className="field-error">{errFor('load_weight_lb')}</span>
               )}
@@ -329,8 +371,8 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
 
           <div className="composer-footer">
             <div className="interval-group">
-              <span className="interval-caption">Sample every</span>
-              <div className="interval-pills" role="group" aria-label="Checkpoint interval">
+              <span className="interval-caption">{t('interval.caption')}</span>
+              <div className="interval-pills" role="group" aria-label={t('interval.aria')}>
                 {([10, 25, 50] as const).map((miles) => (
                   <button
                     key={miles}
@@ -345,10 +387,16 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
             </div>
 
             <button type="submit" className="submit-btn" disabled={loading}>
-              <span>{loading ? 'Analyzing routes...' : 'Analyze Routes'}</span>
+              <span>{loading ? t('submit.loading') : t('submit')}</span>
               <Icon name="arrow" size={16} />
             </button>
           </div>
+
+          {loading && (
+            <div className="progress-track" role="status" aria-label={t('form.progress')}>
+              <span className="progress-fill" />
+            </div>
+          )}
 
           {serverError && (
             <div className="alert-error" role="alert">
@@ -358,7 +406,7 @@ export function TripForm({ loading, serverError, fieldErrors, onSubmit }: TripFo
         </form>
       </aside>
 
-      <div className="preset-chips" aria-label="Sample truck corridors">
+      <div className="preset-chips" aria-label={t('preset.aria')}>
         {PRESET_TRIPS.map((preset) => (
           <button
             key={preset.id}

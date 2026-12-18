@@ -1,32 +1,62 @@
-# Routewise — Weather-Aware Truck Routing
+# Routewise: Weather-Aware Truck Routing
 
-A React (TypeScript) + Django (DRF) application that compares up to three route alternatives by evaluating forecast weather at each checkpoint's estimated arrival time, applying load-weight wind rules, and rendering a 0–47 hour corridor weather heatmap on a MapLibre GL map.
+Routewise is a React (TypeScript) and Django REST Framework application that helps dispatchers choose the safest route for a truck. It compares up to three route alternatives, evaluates the forecast weather at each checkpoint for the truck's estimated arrival time, applies wind rules based on load weight, and renders a 0-47 hour corridor weather heatmap on a MapLibre GL map.
 
-## Live URL
+## Features
 
-- **Application**: Configure `DEMO_MODE=false`, `MAPBOX_ACCESS_TOKEN`, and `VITE_API_URL` on your host (see `backend/Dockerfile` and `.env.example`).
+- **Route comparison:** up to three alternatives, each scored on forecast risk at the estimated arrival time of every checkpoint.
+- **Load-aware wind rules:** wind thresholds adjust to the truck's load weight.
+- **Corridor heatmap:** 48 hourly weather frames with a time slider and playback.
+- **Localization:** English, Bengali, and Spanish, selectable from the header. The selected language is saved in the browser (`rw-locale`) and applied to the document `lang` attribute.
+- **Light and dark themes:** a header toggle that is saved in the browser (`rw-theme`).
+- **Mobile layout:** on screens narrower than 980 px, the map fills the viewport.
 
-## Run Locally (3 Commands)
+## Deployment
+
+Set the following variables on the hosting platform. See `backend/Dockerfile` and `.env.example` for the full list.
+
+| Variable | Purpose |
+| --- | --- |
+| `DEMO_MODE` | `true` serves simulated data. Set to `false` to use live providers. |
+| `MAPBOX_ACCESS_TOKEN` | Optional. When set, Mapbox handles geocoding and routing. When empty, the backend uses Photon and OSRM (OpenStreetMap), which need no key. |
+| `VITE_API_URL` | Base URL of the backend API, used by the frontend build. |
+
+Weather data always comes from Open-Meteo, which needs no key.
+
+## Running Locally
 
 ```bash
-# 1. Backend (runs in DEMO_MODE=true by default; set MAPBOX_ACCESS_TOKEN & DEMO_MODE=false for live APIs)
+# 1. Backend (DEMO_MODE=true by default)
 cd backend && python -m venv .venv && .venv/Scripts/activate && pip install -r requirements.txt && python manage.py runserver 0.0.0.0:8000
 
-# 2. Frontend (second terminal)
+# 2. Frontend (in a second terminal)
 cd frontend && npm install && npm run dev
 
-# 3. Open http://localhost:5173 and click "Try an example trip"
+# 3. Open http://localhost:5173 and select "Try an example trip"
 ```
+
+The Vite development server proxies `/api` requests to `http://127.0.0.1:8000`.
 
 ## Architecture
 
-The codebase separates pure domain logic from HTTP/provider adapters (`api -> services -> domain`), with zero database models. `POST /api/plan` fetches up to 3 routes, samples 10/25/50-mile checkpoints, computes ETAs, and fetches hourly forecasts concurrently per route. `GET /api/heatmap` returns all 48 hourly frames (`0–47h`) in one payload so MapLibre GL updates via `requestAnimationFrame` + `setData()` without refetching. See [docs/architecture.md](docs/architecture.md).
+The backend separates pure domain logic from HTTP and provider adapters (`api -> services -> domain`) and uses no database models.
 
-## Key Decisions & Assumptions
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/health` | Health check. |
+| `GET /api/geocode` | Location search. |
+| `POST /api/plan` | Fetches up to three routes, samples checkpoints at 10, 25, or 50 mile intervals, computes arrival times, and fetches hourly forecasts for each route concurrently. |
+| `GET /api/heatmap` | Returns all 48 hourly frames (0-47 h) in a single payload, so the map animates with `requestAnimationFrame` and `setData()` without further requests. |
 
-- [docs/risk-rules.md](docs/risk-rules.md) — threshold tables, lower-inclusive/upper-exclusive bands, load rules, and worked examples.
-- [docs/assumptions.md](docs/assumptions.md) — segment ownership, sustained wind vs. gusts, missing forecast handling, and fewer-than-3-route behavior.
-- [docs/decisions/](docs/decisions/) — short ADRs covering Mapbox, Open-Meteo, stateless caching, 0.1-degree grid caching, tie-break rounding, and 48h heatmap transport.
+The frontend is built with React 18, Vite, TanStack Query, and MapLibre GL. Translations live in `frontend/src/i18n/locales/`.
+
+Further detail is available in [docs/architecture.md](docs/architecture.md).
+
+## Design Decisions and Assumptions
+
+- [docs/risk-rules.md](docs/risk-rules.md): threshold tables, band boundaries (lower bound inclusive, upper bound exclusive), load rules, and worked examples.
+- [docs/assumptions.md](docs/assumptions.md): segment ownership, sustained wind versus gusts, handling of missing forecasts, and behavior when fewer than three routes are available.
+- [docs/decisions/](docs/decisions/): architecture decision records covering the routing provider, the weather provider, stateless caching, 0.1 degree grid caching, recommendation tie-breaking, and heatmap data transport.
 
 ## Testing
 
@@ -35,16 +65,18 @@ cd backend && pytest -v && ruff check trips && mypy trips/domain
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
-All 52 backend tests (48 pure domain boundary/ETA/recommendation tests + 4 API/fixture-replay tests) run offline with zero network calls.
+The 54 backend tests cover domain boundaries, arrival time estimation, recommendations, and API behavior with recorded fixtures. They run fully offline and make no network calls.
 
 ## Known Limitations
 
-- Mapbox `driving-traffic` / `driving` does **not** enforce commercial truck restrictions (bridge heights, weight limits, hazmat).
-- Open-Meteo `wind_speed_10m` is sustained 10 m wind (gusts are shown in checkpoint popups as advisory context).
-- Free-tier hosts may sleep on idle, causing a cold-start delay on the first request.
+- The public routing providers (Mapbox, OSRM) do not enforce commercial truck restrictions such as bridge heights, weight limits, or hazmat rules.
+- Open-Meteo `wind_speed_10m` is sustained wind at 10 m. Gusts are shown in checkpoint popups as advisory information only.
+- Some interface text is not yet translated, including the demo banner, route labels, slider timestamps, units, and recommendation text generated by the backend.
+- Free-tier hosts may sleep when idle, which delays the first request.
 
-## What I Would Do Next
+## Roadmap
 
-1. Integrate a commercial truck-routing profile (e.g. HERE/PC*MILER) for height/weight/grade restrictions.
-2. Add departure-time shift recommendations (`+2h`, `+4h`) reusing the already-fetched 16-day Open-Meteo batch.
-3. Add Playwright end-to-end tests in CI against recorded fixtures.
+1. Integrate a commercial truck-routing profile (for example HERE or PC\*MILER) to respect height, weight, and grade restrictions.
+2. Recommend alternative departure times (for example +2 h or +4 h) using the 16-day Open-Meteo data that is already fetched.
+3. Complete translation coverage, including locale-aware units and backend-generated text.
+4. Add Playwright end-to-end tests to CI, running against recorded fixtures.

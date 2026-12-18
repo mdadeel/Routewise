@@ -1,20 +1,29 @@
 import type { RiskName } from '../types/api'
 
 export interface RiskMeta {
-  label: string
   short: string
   color: string
-  soft: string
 }
 
+// Colors and short codes are locale-neutral. Labels are localized via i18n
+// (`riskLabel.<RISK>`) so the legend and map popup follow the selected language.
 export const RISK_META: Record<RiskName, RiskMeta> = {
-  LOW: { label: 'Low', short: 'L', color: '#05944f', soft: '#e8f6ef' },
-  MODERATE: { label: 'Moderate', short: 'M', color: '#ffc043', soft: '#fff6e0' },
-  HIGH: { label: 'High', short: 'H', color: '#ff6937', soft: '#fff0e6' },
-  SEVERE: { label: 'Severe', short: 'S', color: '#e11900', soft: '#fdecec' },
-  NO_TRAVEL: { label: 'No Travel', short: 'X', color: '#9f1239', soft: '#f9e3e8' },
-  UNASSESSED: { label: 'Unassessed', short: '?', color: '#71717a', soft: '#f1f5f9' },
+  LOW: { short: 'L', color: '#05944f' },
+  MODERATE: { short: 'M', color: '#ffc043' },
+  HIGH: { short: 'H', color: '#ff6937' },
+  SEVERE: { short: 'S', color: '#e11900' },
+  NO_TRAVEL: { short: 'X', color: '#9f1239' },
+  UNASSESSED: { short: '?', color: '#71717a' },
 }
+
+export const RISK_KEYS: RiskName[] = [
+  'LOW',
+  'MODERATE',
+  'HIGH',
+  'SEVERE',
+  'NO_TRAVEL',
+  'UNASSESSED',
+]
 
 export const ROUTE_COLORS = ['#276ef1', '#05944f', '#a855f7']
 
