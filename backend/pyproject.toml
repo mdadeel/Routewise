@@ -1,3 +1,18 @@
+# Vercel installs from pyproject.toml when it exists; keep in sync with requirements.txt (Docker).
+[project]
+name = "routewise-backend"
+version = "0.2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "Django>=5.1,<6.0",
+    "djangorestframework>=3.15,<4.0",
+    "django-cors-headers>=4.6,<5.0",
+    "whitenoise>=6.8,<7.0",
+    "gunicorn>=23,<24",
+    "redis>=5,<7",
+    "python-dotenv>=1,<2",
+]
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings.dev"
 pythonpath = ["."]
