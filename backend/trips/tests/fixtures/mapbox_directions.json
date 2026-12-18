@@ -1,0 +1,44 @@
+{
+  "routes": [
+    {
+      "distance": 482803.2,
+      "duration": 16200.0,
+      "geometry": {
+        "coordinates": [
+          [-87.6298, 41.8781],
+          [-88.5000, 40.5000],
+          [-90.1994, 38.6270]
+        ],
+        "type": "LineString"
+      },
+      "legs": [
+        {
+          "annotation": {
+            "distance": [241401.6, 241401.6],
+            "duration": [8100.0, 8100.0]
+          }
+        }
+      ]
+    },
+    {
+      "distance": 514990.1,
+      "duration": 17400.0,
+      "geometry": {
+        "coordinates": [
+          [-87.6298, 41.8781],
+          [-86.1581, 39.7684],
+          [-90.1994, 38.6270]
+        ],
+        "type": "LineString"
+      },
+      "legs": [
+        {
+          "annotation": {
+            "distance": [257495.0, 257495.1],
+            "duration": [8700.0, 8700.0]
+          }
+        }
+      ]
+    }
+  ]
+}
