@@ -1,6 +1,7 @@
 """Geocoding provider adapters (Mapbox v6 and deterministic demo)."""
 from __future__ import annotations
 
+from typing import Any
 from urllib.parse import urlencode
 
 from django.core.cache import cache
@@ -33,7 +34,7 @@ class PhotonGeocodingProvider:
         return out
 
 
-def _parse_photon_candidates(data: dict) -> list[LocationCandidate]:
+def _parse_photon_candidates(data: dict[str, Any]) -> list[LocationCandidate]:
     out: list[LocationCandidate] = []
     for idx, feature in enumerate(data.get("features", [])):
         props = feature.get("properties") or {}

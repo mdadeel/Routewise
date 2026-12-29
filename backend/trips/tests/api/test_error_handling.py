@@ -112,3 +112,9 @@ def test_geocode_provider_value_error_is_internal_not_invalid_limit(
     body = res.json()
     assert body["code"] == "INTERNAL_ERROR"
     assert body["request_id"].startswith("req_")
+
+
+def test_responses_forbid_framing(api_client: APIClient) -> None:
+    res = api_client.get("/api/health")
+    assert res.status_code == 200
+    assert res["X-Frame-Options"] == "DENY"
