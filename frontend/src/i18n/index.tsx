@@ -10,6 +10,8 @@ import { en } from './locales/en'
 import type { Translation, TranslationKey } from './locales/en'
 import { bn } from './locales/bn'
 import { es } from './locales/es'
+import { interpolate } from './interpolate'
+import { readStorage, writeStorage } from '../lib/storage'
 
 export type { Translation, TranslationKey }
 
@@ -25,21 +27,14 @@ export const LOCALE_LABELS: Record<Locale, string> = {
 
 const STORAGE_KEY = 'rw-locale'
 
-function detectInitialLocale(): Locale {
-  if (typeof window === 'undefined') return 'en'
-  const saved = window.localStorage.getItem(STORAGE_KEY) as Locale | null
-  if (saved && saved in MESSAGES) return saved
-  return 'en'
+export function isLocale(value: string | null): value is Locale {
+  // Object.hasOwn: `in` would also accept inherited keys such as "toString".
+  return value !== null && Object.hasOwn(MESSAGES, value)
 }
 
-function interpolate(
-  message: string,
-  vars?: Record<string, string | number>,
-): string {
-  if (!vars) return message
-  return message.replace(/\{(\w+)\}/g, (_, key: string) =>
-    key in vars ? String(vars[key]) : `{${key}}`,
-  )
+function detectInitialLocale(): Locale {
+  const saved = readStorage(STORAGE_KEY)
+  return isLocale(saved) ? saved : 'en'
 }
 
 interface I18nValue {
@@ -54,7 +49,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>(detectInitialLocale)
 
   useEffect(() => {
-    window.localStorage.setItem(STORAGE_KEY, locale)
+    writeStorage(STORAGE_KEY, locale)
     document.documentElement.lang = locale
   }, [locale])
 

@@ -3,7 +3,13 @@ import { QueryClient, QueryClientProvider, useMutation, useQuery } from '@tansta
 import { Icon } from '../components/Icons'
 import { LanguageSwitcher } from '../components/LanguageSwitcher'
 import { ThemeToggle } from '../components/ThemeToggle'
-import { fetchHealth, fetchHeatmap, postPlan, ApiClientError } from '../lib/api'
+import {
+  fetchHealth,
+  fetchHeatmap,
+  postPlan,
+  ApiClientError,
+  shouldRetryQuery,
+} from '../lib/api'
 import { useTheme } from '../lib/theme'
 import { useI18n } from '../i18n'
 import type { PlanRequest, PlanResponse } from '../types/api'
@@ -19,7 +25,7 @@ const TripMap = lazy(() =>
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, staleTime: 5 * 60 * 1000 },
+    queries: { retry: shouldRetryQuery, staleTime: 5 * 60 * 1000 },
   },
 })
 
