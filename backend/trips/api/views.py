@@ -59,6 +59,11 @@ def geocode_view(request: Request) -> Response:
         )
     try:
         limit = max(1, min(8, int(request.query_params.get("limit", "5"))))
+    except ValueError:
+        return _error_response(
+            "INVALID_LIMIT", "Limit must be an integer.", status.HTTP_400_BAD_REQUEST
+        )
+    try:
         geocoder, _, _, mode = get_providers()
         candidates = geocoder.geocode(query, limit=limit)
         return Response(
@@ -77,12 +82,17 @@ def geocode_view(request: Request) -> Response:
                 ],
             }
         )
-    except ValueError:
-        return _error_response(
-            "INVALID_LIMIT", "Limit must be an integer.", status.HTTP_400_BAD_REQUEST
-        )
     except ProviderError as exc:
         return _error_response(exc.code, str(exc), exc.status)
+    except Exception:
+        req_id = f"req_{secrets.token_hex(6)}"
+        logger.exception("unhandled_geocode_error request_id=%s", req_id)
+        return _error_response(
+            "INTERNAL_ERROR",
+            "Unable to search locations right now.",
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            request_id=req_id,
+        )
 
 
 @api_view(["POST"])

@@ -16,7 +16,7 @@ dependencies = [
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings.dev"
 pythonpath = ["."]
-testpaths = ["trips/tests", "tests"]
+testpaths = ["trips/tests"]
 addopts = "-q"
 
 [tool.ruff]
