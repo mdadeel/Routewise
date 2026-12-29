@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import contextvars
 import secrets
-from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,6 +18,7 @@ from trips.domain import (
     assess_checkpoint,
     estimate_checkpoint_etas,
     estimate_etas_from_segments,
+    nearest_hour_index,
     recommend_routes,
     sample_polyline,
     summarize_route,
@@ -41,19 +41,11 @@ def _nearest_sample(
 ) -> tuple[WeatherSample, datetime | None, str | None]:
     if forecast is None or not forecast.times_epoch:
         return WeatherSample(None, None, None), None, "Weather forecast unavailable."
-    target_ts = target.astimezone(UTC).timestamp()
     times = forecast.times_epoch
-    pos = bisect_left(times, target_ts)
-    idx: int | None = None
-    best_diff = 3600.01
-    for candidate in (pos - 1, pos):
-        if 0 <= candidate < len(times):
-            diff = abs(times[candidate] - target_ts)
-            if diff <= 3600.0 and diff < best_diff:
-                best_diff = diff
-                idx = candidate
-    if idx is None:
+    found = nearest_hour_index(times, target.astimezone(UTC).timestamp())
+    if found is None:
         return WeatherSample(None, None, None), None, "ETA outside forecast window."
+    idx: int = found
     valid_ts = times[idx]
 
     def at(series: list[float | None]) -> float | None:
