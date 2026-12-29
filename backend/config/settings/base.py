@@ -62,3 +62,6 @@ REST_FRAMEWORK = {
 DEMO_MODE = os.getenv("DEMO_MODE", "true").lower() == "true"
 MAPBOX_ACCESS_TOKEN = os.getenv("MAPBOX_ACCESS_TOKEN", "")
 PROVIDER_TIMEOUT_SECONDS = float(os.getenv("PROVIDER_TIMEOUT_SECONDS", "10.0"))
+# Overall budget for all upstream calls in one /api/plan or /api/heatmap request.
+# Keep it below the gunicorn --timeout (30 s) and the host's function time limit.
+PROVIDER_BUDGET_SECONDS = float(os.getenv("PROVIDER_BUDGET_SECONDS", "20.0"))

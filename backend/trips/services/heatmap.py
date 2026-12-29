@@ -7,10 +7,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.core.cache import cache
 
 from trips.domain import WeatherSample, classify_risk_level, sample_polyline
 from trips.integrations import HourlyForecast, ProviderError, WeatherProvider
+from trips.integrations.http import provider_deadline
 
 from .providers import get_providers
 
@@ -125,7 +127,8 @@ def build_heatmap(
     _, _, default_weather, _ = get_providers()
     weather = weather_provider or default_weather
     points: list[tuple[float, float]] = [tuple(p) for p in ctx["points"]]
-    forecasts = weather.forecasts(points)
+    with provider_deadline(getattr(settings, "PROVIDER_BUDGET_SECONDS", None)):
+        forecasts = weather.forecasts(points)
 
     departure = datetime.fromtimestamp(ctx["departure_epoch"], tz=UTC)
     tz = ZoneInfo(ctx["display_timezone"])
