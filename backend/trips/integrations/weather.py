@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import urlencode
 
 from django.core.cache import cache
@@ -23,7 +24,7 @@ def _cache_key(cell: tuple[float, float]) -> str:
     return f"weather:openmeteo:{cell[0]:.1f}:{cell[1]:.1f}"
 
 
-def _parse_record(record: dict) -> HourlyForecast | None:
+def _parse_record(record: dict[str, Any]) -> HourlyForecast | None:
     hourly = record.get("hourly") or {}
     times = hourly.get("time") or []
     if not times:

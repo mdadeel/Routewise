@@ -43,7 +43,9 @@ class PlanRequestSerializer(serializers.Serializer):
     def validate_display_timezone(self, value: str) -> str:
         try:
             ZoneInfo(value)
-        except (ZoneInfoNotFoundError, TypeError) as exc:
+        # ValueError covers malformed keys such as absolute paths or "../x";
+        # OSError covers keys that resolve to unreadable tzdata entries.
+        except (ZoneInfoNotFoundError, ValueError, OSError, TypeError) as exc:
             raise serializers.ValidationError("Must be a valid IANA timezone.") from exc
         return value
 

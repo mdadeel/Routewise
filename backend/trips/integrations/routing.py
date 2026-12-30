@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 from urllib.parse import urlencode
 
 from django.core.cache import cache
@@ -94,7 +95,7 @@ class MapboxRoutingProvider:
         return _parse_mapbox_routes(data)
 
 
-def _parse_mapbox_routes(data: dict) -> list[RouteOption]:
+def _parse_mapbox_routes(data: dict[str, Any]) -> list[RouteOption]:
     out: list[RouteOption] = []
     for idx, route in enumerate(data.get("routes", [])[:3], start=1):
         raw_geom = (route.get("geometry") or {}).get("coordinates") or []
@@ -114,7 +115,7 @@ def _parse_mapbox_routes(data: dict) -> list[RouteOption]:
     return out
 
 
-def _extract_timing_segments(route: dict) -> list[tuple[float, float]]:
+def _extract_timing_segments(route: dict[str, Any]) -> list[tuple[float, float]]:
     segments: list[tuple[float, float]] = []
     for leg in route.get("legs", []):
         ann = leg.get("annotation") or {}

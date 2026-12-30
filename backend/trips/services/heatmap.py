@@ -2,15 +2,21 @@
 from __future__ import annotations
 
 import math
-from bisect import bisect_left
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.core.cache import cache
 
-from trips.domain import WeatherSample, classify_risk_level, sample_polyline
+from trips.domain import (
+    WeatherSample,
+    classify_risk_level,
+    nearest_hour_index,
+    sample_polyline,
+)
 from trips.integrations import HourlyForecast, ProviderError, WeatherProvider
+from trips.integrations.http import provider_deadline
 
 from .providers import get_providers
 
@@ -79,25 +85,12 @@ def save_heatmap_context(
     )
 
 
-def _nearest_index(times_epoch: list[float], target_epoch: float) -> int | None:
-    pos = bisect_left(times_epoch, target_epoch)
-    best_idx: int | None = None
-    best_diff = 3600.01
-    for candidate in (pos - 1, pos):
-        if 0 <= candidate < len(times_epoch):
-            diff = abs(times_epoch[candidate] - target_epoch)
-            if diff <= 3600.0 and diff < best_diff:
-                best_diff = diff
-                best_idx = candidate
-    return best_idx
-
-
 def _sample_at_hour(
     forecast: HourlyForecast | None, target_epoch: float
 ) -> WeatherSample | None:
     if forecast is None or not forecast.times_epoch:
         return None
-    idx = _nearest_index(forecast.times_epoch, target_epoch)
+    idx = nearest_hour_index(forecast.times_epoch, target_epoch)
     if idx is None:
         return None
     return WeatherSample(
@@ -125,7 +118,8 @@ def build_heatmap(
     _, _, default_weather, _ = get_providers()
     weather = weather_provider or default_weather
     points: list[tuple[float, float]] = [tuple(p) for p in ctx["points"]]
-    forecasts = weather.forecasts(points)
+    with provider_deadline(getattr(settings, "PROVIDER_BUDGET_SECONDS", None)):
+        forecasts = weather.forecasts(points)
 
     departure = datetime.fromtimestamp(ctx["departure_epoch"], tz=UTC)
     tz = ZoneInfo(ctx["display_timezone"])

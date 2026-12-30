@@ -1,5 +1,10 @@
 .env
 **/.env
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+*.local
 .venv/
 **/.venv/
 node_modules/
@@ -23,7 +28,6 @@ AUDIT.md
 fs-assessment-spotter.pdf
 TASK.md
 tasks.md
-.gitignore
 weather-aware-routing-api-spec.md
 weather-aware-routing-architecture.md
 weather-aware-routing-provider-spike.md

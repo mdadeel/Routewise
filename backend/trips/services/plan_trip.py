@@ -1,13 +1,14 @@
 """Trip planning orchestration: routing, concurrent weather fetch, risk & recommendation."""
 from __future__ import annotations
 
+import contextvars
 import secrets
-from bisect import bisect_left
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.core.cache import cache
 
 from trips.domain import (
@@ -17,6 +18,7 @@ from trips.domain import (
     assess_checkpoint,
     estimate_checkpoint_etas,
     estimate_etas_from_segments,
+    nearest_hour_index,
     recommend_routes,
     sample_polyline,
     summarize_route,
@@ -28,6 +30,7 @@ from trips.integrations import (
     RoutingProvider,
     WeatherProvider,
 )
+from trips.integrations.http import provider_deadline
 
 from .heatmap import save_heatmap_context
 from .providers import get_providers
@@ -38,19 +41,11 @@ def _nearest_sample(
 ) -> tuple[WeatherSample, datetime | None, str | None]:
     if forecast is None or not forecast.times_epoch:
         return WeatherSample(None, None, None), None, "Weather forecast unavailable."
-    target_ts = target.astimezone(UTC).timestamp()
     times = forecast.times_epoch
-    pos = bisect_left(times, target_ts)
-    idx: int | None = None
-    best_diff = 3600.01
-    for candidate in (pos - 1, pos):
-        if 0 <= candidate < len(times):
-            diff = abs(times[candidate] - target_ts)
-            if diff <= 3600.0 and diff < best_diff:
-                best_diff = diff
-                idx = candidate
-    if idx is None:
+    found = nearest_hour_index(times, target.astimezone(UTC).timestamp())
+    if found is None:
         return WeatherSample(None, None, None), None, "ETA outside forecast window."
+    idx: int = found
     valid_ts = times[idx]
 
     def at(series: list[float | None]) -> float | None:
@@ -113,7 +108,7 @@ def _serialize_checkpoint(
     assessed = assess_checkpoint(sample, load_weight_lb, missing_reasons=missing_reasons)
     cp_id = f"{route_id}_cp_{seq}"
     local_eta = (
-        (eta + __import__("datetime").timedelta(seconds=30))
+        (eta + timedelta(seconds=30))
         .replace(second=0, microsecond=0)
         .astimezone(ZoneInfo(tz_name))
         .strftime("%Y-%m-%d %H:%M %Z")
@@ -182,26 +177,31 @@ def plan_trip(
     interval = int(validated["checkpoint_interval_miles"])
 
     dep_iso = departure.astimezone(UTC).isoformat().replace("+00:00", "Z")
-    raw_routes = router.routes(origin, destination, departure_at_iso=dep_iso)[:3]
-    if not raw_routes:
-        raise ProviderError(
-            "Routing provider returned no usable routes.",
-            provider=router.name,
-            code="NO_ROUTES",
-        )
-
-    prepared = [_prepare_route(r, departure, interval) for r in raw_routes]
-
-    # Fetch weather per route concurrently (one batched call per route).
-    with ThreadPoolExecutor(max_workers=min(3, len(prepared))) as pool:
-        futures = [
-            pool.submit(
-                weather.forecasts,
-                [(pt[1][1], pt[1][0]) for pt in item["sampled"]],
+    # One overall time budget for routing plus weather keeps the request inside
+    # worker/serverless time limits; weather calls past it degrade to UNASSESSED.
+    with provider_deadline(getattr(settings, "PROVIDER_BUDGET_SECONDS", None)):
+        raw_routes = router.routes(origin, destination, departure_at_iso=dep_iso)[:3]
+        if not raw_routes:
+            raise ProviderError(
+                "Routing provider returned no usable routes.",
+                provider=router.name,
+                code="NO_ROUTES",
             )
-            for item in prepared
-        ]
-        route_forecasts = [f.result() for f in futures]
+
+        prepared = [_prepare_route(r, departure, interval) for r in raw_routes]
+
+        # Fetch weather per route concurrently (one batched call per route). Each task
+        # runs in a copy of this context so it shares the provider deadline.
+        with ThreadPoolExecutor(max_workers=min(3, len(prepared))) as pool:
+            futures = [
+                pool.submit(
+                    contextvars.copy_context().run,
+                    weather.forecasts,
+                    [(pt[1][1], pt[1][0]) for pt in item["sampled"]],
+                )
+                for item in prepared
+            ]
+            route_forecasts = [f.result() for f in futures]
 
     routes_out: list[dict[str, Any]] = []
     metrics_list: list[RouteMetrics] = []
