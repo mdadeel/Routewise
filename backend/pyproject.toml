@@ -9,7 +9,7 @@ dependencies = [
     "django-cors-headers>=4.6,<5.0",
     "whitenoise>=6.8,<7.0",
     "gunicorn>=23,<24",
-    "redis>=5,<7",
+    "redis>=8.2.1,<9",
     "python-dotenv>=1,<2",
 ]
 
